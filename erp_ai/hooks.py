@@ -205,7 +205,8 @@ doc_events = {
 
 # Request Events
 # ----------------
-# before_request = ["erp_ai.utils.before_request"]
+# Lets OAuth clients send their secret as HTTP Basic on the token endpoint (see oauth_compat.py)
+before_request = ["erp_ai.oauth_compat.accept_client_secret_basic"]
 # after_request = ["erp_ai.utils.after_request"]
 
 # Job Events

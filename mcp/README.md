@@ -1,12 +1,19 @@
 # MRG ERP connector for Claude
 
-Lets staff ask Claude about the ERP ("how many DPRs did we make yesterday?", "which cheques do I need to sign?", "payables till March"). Each person connects with their **own** ERP API key, so Claude only sees what that person can see in the ERP. Everything is read-only.
+Lets staff ask Claude about the ERP ("how many DPRs did we make yesterday?", "which cheques do I need to sign?", "payables till March"). Each person connects as **themselves** (ERP sign-in on claude.ai, or their own API key in Claude Desktop/Code), so Claude only sees what that person can see in the ERP. Everything is read-only.
+
+There are two ways to connect, with the same tools and the same permission checks:
+
+| Where people use Claude | How it connects | Set-up |
+|---|---|---|
+| **claude.ai web, mobile app, Desktop app** (most staff) | Remote connector `https://erp.mrggroup.ae/api/method/erp_ai.mcp_server.handle`, ERP sign-in (OAuth) | add the URL once, each person clicks Connect and logs in to the ERP |
+| Claude Desktop extension / Claude Code plugin | Local program on the computer, ERP API key | install, paste API key and secret |
 
 Everything lives in the `erp_ai` app repo:
 
 | Path (in the erp_ai repo) | What it is |
 |---|---|
-| `erp_ai/` | Frappe app installed on the ERP: the read-only endpoints, the "AI Assistant User" role, cheque signing fields, and the "MCP Request Log" audit log |
+| `erp_ai/` | Frappe app installed on the ERP: the read-only endpoints, the remote connector endpoint for claude.ai (`mcp_server.py`), the "AI Assistant User" role, cheque signing fields, and the "MCP Request Log" audit log |
 | `mcp/mrg-erp-connector/` | Connector source (Node.js MCP server), tests and build script |
 | `mcp/plugins/mrg-erp/` | Built Claude Code plugin (generated; commit it) |
 | `.claude-plugin/marketplace.json` | Private plugin marketplace "mrg-group" (must stay at the repo root) |
@@ -26,7 +33,16 @@ bench --site erp.mrggroup.ae migrate          # needed: creates the MCP Request 
 bench restart
 ```
 
+On Frappe Cloud: Bench Group > Apps > Add App (this repo, branch `version-16`) > Deploy, then Site > Apps > Install App > erp_ai, then run Migrate.
+
 Check: the **MCP Request Log** list opens, and a Post Dated Cheque (Pay) shows a "Cheque Signing" section.
+
+For claude.ai, also check **OAuth Settings** in the ERP (already set on erp.mrggroup.ae as of 9 Dec 2026):
+- **Enable Dynamic Client Registration**, **Show Auth Server Metadata** and **Show Protected Resource Metadata** are ticked.
+- **Skip Authorization** is left at "Force", so people see the ERP's Allow/Deny screen once.
+- Optional: set **Resource Name** to "MRG ERP".
+
+The site must be reachable over https from the internet, because claude.ai connects from Anthropic's servers rather than from the person's computer.
 
 ## 2. Give a person access
 
@@ -42,12 +58,23 @@ Check: the **MCP Request Log** list opens, and a Post Dated Cheque (Pay) shows a
    | CEO or System Manager | everything, plus the daily brief |
 
    Companies and projects are limited by their **User Permissions** (Company, Project) and **Project Tab Access**.
-2. The person (or IT) generates keys: click your name > **My Settings** > **API Access** > **Generate Keys**. Copy the **API Secret** at once; it is shown only once.
-3. To remove access: take away the role, or regenerate the keys.
+2. **claude.ai users need nothing else**: they sign in with their normal ERP login.
+   **Desktop extension / Claude Code users** also need keys: click your name > **My Settings** > **API Access** > **Generate Keys**. Copy the **API Secret** at once; it is shown only once.
+3. To remove access: take away the role. Also revoke their claude.ai sign-ins (ERP list **OAuth Bearer Token**, filter by user, set Status to Revoked) or regenerate their API keys. Disabling the user stops everything.
 
 ## 3. Connect Claude
 
-### Claude Desktop (recommended for most staff)
+### claude.ai web, mobile and Desktop app (recommended: nothing to install, no keys)
+Connector URL: **`https://erp.mrggroup.ae/api/method/erp_ai.mcp_server.handle`**
+
+- **Team / Enterprise plan:** an Owner adds it once: Organization settings > **Connectors** > **Add custom connector**. Name it `MRG ERP`, paste the URL, and leave the advanced OAuth fields empty. Then each member opens **Settings > Connectors**, finds **MRG ERP** and clicks **Connect**.
+- **Pro / Max plan:** each person adds it in **Settings > Connectors > Add custom connector** with the same name and URL, then clicks **Connect**.
+- **Connect** opens the ERP login page. Sign in with your ERP account and click **Allow** on "Confirm Access". It then works in claude.ai on the web, in the Claude mobile apps and in the Claude Desktop app with the same Claude account.
+- In a chat, make sure **MRG ERP** is switched on in the tools menu, then ask "What does the ERP say about yesterday?"
+
+Claude acts as the person who signed in, with their roles, companies and projects. The sign-in lasts one hour and renews itself; it stops working when their role is removed, their tokens are revoked or the user is disabled.
+
+### Claude Desktop extension (local, API key)
 - **Admin, once:** Organization settings > Connectors > Desktop extensions: upload `dist/mrg-erp.mcpb` and allow it.
 - **Each person:** Claude Desktop > Settings > Extensions > **MRG ERP** > Install. Enter:
   - **ERP address**: `https://erp.mrggroup.ae` (already filled)
@@ -85,12 +112,16 @@ npm run package             # builds dist/mrg-erp.mcpb and ../plugins/mrg-erp
 ```
 Upload the new `.mcpb` in Organization settings, and commit `mcp/plugins/mrg-erp`.
 
+claude.ai users get changes as soon as the erp_ai app is deployed, because their tools come from `erp_ai/mcp_server.py`. When you add or change a tool, change it in **both** `server/tools.js` and `erp_ai/mcp_server.py`; the test `erp_ai.tests.test_mcp_server` fails if the two lists differ.
+
 After deploying the ERP side, run the read-only smoke test with any full-access user's keys:
 ```bash
 ERP_BASE_URL=https://erp.mrggroup.ae ERP_API_KEY=... ERP_API_SECRET=... node scripts/smoke.mjs
 ```
 
-Server-side tests: `bench --site <site> run-tests --module erp_ai.tests.test_helpers`.
+Server-side tests: `bench --site <site> run-tests --app erp_ai`.
+
+Quick check of the claude.ai endpoint (no login needed): `curl -si -X POST https://erp.mrggroup.ae/api/method/erp_ai.mcp_server.handle` must answer `401` with a `WWW-Authenticate: Bearer resource_metadata=...` header.
 
 ## 5. Tools
 
@@ -116,4 +147,6 @@ Server-side tests: `bench --site <site> run-tests --module erp_ai.tests.test_hel
 - Read-only: no tool creates, changes or deletes anything. (The "Mark as Signed" button on a cheque is in the ERP, not in Claude.)
 - Every call is logged in **MCP Request Log** (user, tool, arguments, rows, time); kept 180 days.
 - Never share API keys. Each person uses their own; regenerate keys if a laptop is lost.
+- claude.ai sign-ins are standard ERP OAuth tokens held by Anthropic for that person. Frappe gives them the scope "all", so the token could call the ERP API as that person, just like their browser session can. Claude itself only gets the read-only tools above. Every claude.ai connection creates an **OAuth Client** named "Claude" in the ERP; tokens can be revoked in **OAuth Bearer Token**.
+- Frappe advertises HTTP Basic client authentication on its token endpoint, but on its own it rejects Basic as a wrong API key. `erp_ai/oauth_compat.py` (a `before_request` hook) fixes that only for the OAuth token and revoke endpoints, and only for a real OAuth Client ID and secret.
 - User, OAuth, email, file and log records are never exposed; salary records only to HR Manager, Accounts Manager and CEO.
