@@ -214,7 +214,9 @@ def _unauthorized():
 	return _http(
 		401,
 		{"error": "unauthorized", "error_description": "Sign in to the ERP to use this connector."},
-		{"WWW-Authenticate": f'Bearer resource_metadata="{get_resource_url()}/.well-known/oauth-protected-resource"'},
+		{
+			"WWW-Authenticate": f'Bearer resource_metadata="{get_resource_url()}/.well-known/oauth-protected-resource"'
+		},
 	)
 
 
@@ -246,13 +248,19 @@ def _call_tool(params):
 	args = (params or {}).get("arguments") or {}
 	tool = TOOLS_BY_NAME.get(name)
 	if not tool or tool["toolset"] not in allowed_toolsets():
-		return {"content": [{"type": "text", "text": f"Unknown or not permitted tool: {name}"}], "isError": True}
+		return {
+			"content": [{"type": "text", "text": f"Unknown or not permitted tool: {name}"}],
+			"isError": True,
+		}
 	if not isinstance(args, dict):
 		return {"content": [{"type": "text", "text": "arguments must be an object"}], "isError": True}
 	accepted = set(inspect.signature(tool["fn"]).parameters)
 	unknown = sorted(set(args) - accepted)
 	if unknown:
-		return {"content": [{"type": "text", "text": f"Unknown argument(s): {', '.join(unknown)}"}], "isError": True}
+		return {
+			"content": [{"type": "text", "text": f"Unknown argument(s): {', '.join(unknown)}"}],
+			"isError": True,
+		}
 	try:
 		result = tool["fn"](**args)
 	except Exception as e:
