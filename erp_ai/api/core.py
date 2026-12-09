@@ -20,8 +20,12 @@ from erp_ai.api._base import (
 	allowed_toolsets,
 	can_see_salaries,
 	cap,
+	doc_url,
+	erp_url,
+	list_url,
 	project_labels,
 	project_scope,
+	report_url,
 	tool,
 	user_roles,
 )
@@ -100,6 +104,7 @@ def whoami():
 		"can_see_salaries": can_see_salaries(),
 		"today": str(getdate(today())),
 		"currency": "AED",
+		"erp_url": erp_url(),
 		"server_version": erp_ai.__version__,
 	}
 
@@ -139,12 +144,29 @@ def find_records(doctype, filters=None, fields=None, order_by=None, limit=50, or
 		order_by=order_by or f"{meta.sort_field or 'creation'} desc",
 		limit_page_length=limit + 1,
 	)
+	more_available = len(rows) > limit
+	rows = rows[:limit]
+	for row in rows:
+		row["url"] = doc_url(doctype, row.get("name"))
 	return {
 		"doctype": doctype,
-		"rows": rows[:limit],
-		"returned": min(len(rows), limit),
-		"more_available": len(rows) > limit,
+		"rows": rows,
+		"returned": len(rows),
+		"more_available": more_available,
+		"open_in_erp": list_url(doctype, _filters_for_link(_parse(filters, None))),
 	}
+
+
+def _filters_for_link(filters):
+	"""Turn tool filters into list-view URL filters; anything the URL cannot express is left out."""
+	if isinstance(filters, dict):
+		return filters
+	out = {}
+	for f in filters or []:
+		if isinstance(f, list | tuple) and len(f) in (3, 4):
+			field, op, value = f[-3:]
+			out[field] = value if op == "=" else [op, value]
+	return out
 
 
 @tool("core")
@@ -179,6 +201,7 @@ def get_record(doctype, name):
 				for row in value[:200]
 			]
 		out[key] = value
+	out["url"] = doc_url(doctype, doc.name)
 	return out
 
 
@@ -285,6 +308,7 @@ def run_report(report_name, filters=None, limit=200):
 		{
 			"report": report_name,
 			"filters": filters,
+			"open_in_erp": report_url(report_name, filters),
 			"columns": [{"fieldname": k, "label": label, "type": t} for k, label, t in columns],
 			"message": result.get("message"),
 		}

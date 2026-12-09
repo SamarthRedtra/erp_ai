@@ -44,6 +44,7 @@ Guidance:
 - If a result says truncated, tell the user the list is partial.
 - Read the notes returned with each result and mention any that affect the answer (e.g. missing data, wrong cheque dates).
 - Show money with thousands separators and 2 decimals. Keep answers short; offer a table if the user wants detail.
+- Results carry links into the ERP: "url" on each document and "open_in_erp" on lists and summaries. When you name a document or give a total, make it a markdown link with that URL (e.g. [PDC-1255](url), or "open in ERP") so the user can open it in one click. Never invent or edit these links.
 - These tools are read-only. Nothing can be approved, paid or changed from here."""
 
 # ---------------------------------------------------------------- tool catalogue (JSON Schema)
@@ -120,7 +121,7 @@ TOOLS = [
 			"limit": _int(1, 500),
 		}, required=["report_name"]),
 	dict(name="cheques_to_sign", toolset="core", fn=accounts.cheques_to_sign, title="Cheques waiting for signature",
-		description='Pay cheques marked "To Sign" in the ERP, with totals per signatory. Default is the cheques waiting for the current user; accounts users and the CEO can ask for "all" or another signatory.',
+		description='Pay cheques marked "To Sign" in the ERP, with totals per signatory. Default is the cheques waiting for the current user; for the CEO this also includes cheques with no signatory chosen yet. Accounts users and the CEO can ask for "all" or another signatory. Also reports open cheques entered before signing was tracked.',
 		properties={"company": COMPANY, "signatory": {"type": "string", "description": '"me" (default), "all", or the signatory\'s ERP email.'}, "limit": LIMIT}),
 	# site
 	dict(name="dpr_summary", toolset="site", fn=site.dpr_summary, title="DPR summary",

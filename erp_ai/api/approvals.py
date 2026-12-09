@@ -3,7 +3,18 @@
 import frappe
 from frappe.utils import flt
 
-from erp_ai.api._base import TOOLSETS, cap, has_full_access, money, resolve_companies, tool, user_roles
+from erp_ai.api._base import (
+	TOOLSETS,
+	cap,
+	company_filter,
+	doc_url,
+	has_full_access,
+	list_url,
+	money,
+	resolve_companies,
+	tool,
+	user_roles,
+)
 
 ALL_STAGES = ["Pending Accounts", "Pending CEO"]
 
@@ -15,6 +26,31 @@ def _my_stages(roles):
 	if roles & TOOLSETS["accounts"]:
 		stages.add("Pending Accounts")
 	return sorted(stages)
+
+
+DOCTYPE_OF_KIND = {
+	"Manual LPO": "Purchase Order",
+	"LPO price change": "Purchase Order",
+	"New catalogue item(s)": "Controlled Catalog Request",
+	"Buying price": "Controlled Buying Price Request",
+	"Quotation": "Quotation",
+}
+
+
+def _kind_list_url(kind, stages, companies):
+	status_field = {
+		"Manual LPO": "custom_lpo_approval_status",
+		"LPO price change": "custom_po_price_status",
+		"New catalogue item(s)": "status",
+		"Buying price": "status",
+		"Quotation": "custom_approval_status",
+	}[kind]
+	values = (
+		["Pending Sales Manager Approval", "Pending Director Approval"] if kind == "Quotation" else stages
+	)
+	return list_url(
+		DOCTYPE_OF_KIND[kind], {"company": company_filter(companies), status_field: ["in", values]}
+	)
 
 
 def pending_approvals_data(companies, stages, user=None):
@@ -171,12 +207,22 @@ def pending_approvals_data(companies, stages, user=None):
 		s = summary.setdefault(i["kind"], {"count": 0, "amount": 0.0})
 		s["count"] += 1
 		s["amount"] += flt(i["amount"])
+	for i in items:
+		i["url"] = doc_url(DOCTYPE_OF_KIND[i["kind"]], i["document"])
+		if i.get("purchase_order"):
+			i["purchase_order_url"] = doc_url("Purchase Order", i["purchase_order"])
 	items.sort(key=lambda i: i["date"])
 	return {
 		"stages": stages,
 		"count": len(items),
 		"summary": [
-			{"kind": k, "count": v["count"], "amount": money(v["amount"])} for k, v in summary.items()
+			{
+				"kind": k,
+				"count": v["count"],
+				"amount": money(v["amount"]),
+				"open_in_erp": _kind_list_url(k, stages, companies),
+			}
+			for k, v in summary.items()
 		],
 		"items": cap(items),
 		"notes": ["Quotations are listed when they wait for you (or for anyone, when stage='all')."],

@@ -5,12 +5,15 @@ Every endpoint is a read-only, POST-only whitelisted method wrapped by ``@tool``
 * the caller must have the "AI Assistant User" role, plus a role from the endpoint's toolset;
 * results are limited to the caller's companies (Company User Permissions) and projects
   (Project Tab Access and Project User Permissions);
-* every call is written to "MCP Request Log" (user, tool, arguments, row count, duration).
+* every call is written to "MCP Request Log" (user, tool, arguments, row count, duration);
+* documents in results carry a ``url`` and summaries an ``open_in_erp`` link, so people can open
+  them in the ERP straight from the chat.
 """
 
 import functools
 import json
 import time
+from urllib.parse import quote, urlencode
 
 import frappe
 from frappe import _
@@ -209,6 +212,62 @@ def cap(rows, limit=MAX_ROWS):
 	"""Trim a list and say so, so Claude never presents a partial list as complete."""
 	limit = min(cint(limit) or MAX_ROWS, MAX_ROWS)
 	return {"rows": rows[:limit], "total_rows": len(rows), "truncated": len(rows) > limit}
+
+
+# ------------------------------------------------------------------ links into the ERP
+
+
+def erp_url():
+	"""The ERP's public address, e.g. https://erp.mrggroup.ae (from the request or the site's host_name)."""
+	return frappe.utils.get_url().rstrip("/")
+
+
+def _slug(doctype):
+	return quote(doctype.lower().replace(" ", "-"))
+
+
+def doc_url(doctype, name):
+	"""Link that opens one document in the ERP."""
+	if not name:
+		return None
+	return f"{erp_url()}/app/{_slug(doctype)}/{quote(str(name), safe='')}"
+
+
+def _query(filters):
+	"""URL query string the ERP list and report views turn back into filters.
+
+	Values may be plain (``status="Pending"``) or ``[operator, value]`` (``date=["between", [a, b]]``).
+	"""
+	params = []
+	for field, value in (filters or {}).items():
+		if value is None or value == "" or value == []:
+			continue
+		if isinstance(value, list | tuple):
+			value = json.dumps(list(value), default=str, separators=(",", ":"))
+		params.append((field, str(value)))
+	return ("?" + urlencode(params)) if params else ""
+
+
+def list_url(doctype, filters=None):
+	"""Link that opens the ERP list of a document type with these filters applied."""
+	return f"{erp_url()}/app/{_slug(doctype)}{_query(filters)}"
+
+
+def report_url(report_name, filters=None):
+	"""Link that opens an ERP report with these filters filled in."""
+	return f"{erp_url()}/app/query-report/{quote(report_name)}{_query(filters)}"
+
+
+def company_filter(companies):
+	"""Company filter for a link: only needed when the result covers one of the user's companies."""
+	return companies[0] if len(companies) == 1 else None
+
+
+def between(from_d, to_d):
+	return ["between", [str(from_d), str(to_d)]] if str(from_d) != str(to_d) else str(from_d)
+
+
+# ------------------------------------------------------------------ grouping
 
 
 def group_sum(rows, key, fields):

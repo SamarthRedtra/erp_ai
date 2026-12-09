@@ -74,6 +74,8 @@ Connector URL: **`https://erp.mrggroup.ae/api/method/erp_ai.mcp_server.handle`**
 
 Claude acts as the person who signed in, with their roles, companies and projects. The sign-in lasts one hour and renews itself; it stops working when their role is removed, their tokens are revoked or the user is disabled.
 
+**Links into the ERP.** Answers carry links built from the ERP address (`https://erp.mrggroup.ae`). Each cheque, LPO, DPR, roster, payment or record opens directly. Each total ("open in ERP") opens the matching ERP list or report with the same filters (dates, company, project, status). The ERP asks the person to log in if their browser isn't logged in already. This works the same in the Desktop extension and Claude Code.
+
 ### Claude Desktop extension (local, API key)
 - **Admin, once:** Organization settings > Connectors > Desktop extensions: upload `dist/mrg-erp.mcpb` and allow it.
 - **Each person:** Claude Desktop > Settings > Extensions > **MRG ERP** > Install. Enter:
@@ -130,7 +132,7 @@ Quick check of the claude.ai endpoint (no login needed): `curl -si -X POST https
 | `whoami` | any | which ERP user, roles, companies, report areas |
 | `find_records`, `count_records`, `get_record` | any | search, count and open any document the user can read |
 | `list_reports`, `report_filters`, `run_report` | any | run ERP reports the user may run |
-| `cheques_to_sign` | any | cheques waiting for my signature (accounts/CEO: everyone's) |
+| `cheques_to_sign` | any | cheques waiting for my signature. CEO: also cheques with no signatory chosen yet; accounts/CEO can ask for everyone's, and see open cheques entered before signing was tracked |
 | `dpr_summary` | site | DPR count, work quantity, cost by project / date / person / BOQ line |
 | `manpower` | site | workers on site from Daily Roster |
 | `dpr_missing` | site | roster days with no DPR |

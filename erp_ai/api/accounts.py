@@ -5,13 +5,17 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, date_diff, flt, getdate, today
+from frappe.utils import add_days, cint, date_diff, flt, getdate, today
 
 from erp_ai.api._base import (
 	MAX_DAYS,
 	TOOLSETS,
+	between,
 	cap,
+	company_filter,
+	doc_url,
 	has_full_access,
+	list_url,
 	money,
 	resolve_companies,
 	resolve_projects,
@@ -95,6 +99,7 @@ def _pdc_row(p, today_d):
 		"project": p.project,
 		"signing_status": p.custom_signing_status or "(not tracked)",
 		"signatory": p.custom_signatory,
+		"url": doc_url("Post Dated Cheques", p.name),
 	}
 
 
@@ -143,6 +148,16 @@ def cheques_due_data(
 		],
 		"cheques": cap([_pdc_row(p, today_d) for p in overdue + due], limit),
 		"dates_to_check": [_pdc_row(p, today_d) for p in to_check],
+		"open_in_erp": list_url(
+			"Post Dated Cheques",
+			{
+				"company": company_filter(companies),
+				"payment_type": payment_type,
+				"docstatus": 1,
+				"status": "Pending",
+				"reference_date": ["<=", str(to_d)] if include_overdue else between(from_d, to_d),
+			},
+		),
 	}
 
 
@@ -172,7 +187,14 @@ def cheques_due(
 	)
 
 
-def cheques_to_sign_data(companies, signatory=None, limit=100):
+def cheques_to_sign_data(companies, signatory=None, limit=100, include_unassigned=False, show_untracked=True):
+	"""Pay cheques with Signing Status "To Sign".
+
+	signatory: only that person's cheques (None = everyone's). include_unassigned: also cheques with no
+	signatory chosen yet, which is what the CEO needs to see when asking "what do I have to sign?".
+	show_untracked: also count open cheques that predate signing tracking (company-wide totals, so
+	only for accounts users and the CEO).
+	"""
 	filters = {
 		"docstatus": 1,
 		"company": ["in", companies],
@@ -180,10 +202,17 @@ def cheques_to_sign_data(companies, signatory=None, limit=100):
 		"status": ["!=", "Cancelled"],
 		"custom_signing_status": "To Sign",
 	}
-	if signatory:
+	or_filters = None
+	if signatory and include_unassigned:
+		or_filters = [["custom_signatory", "=", signatory], ["custom_signatory", "is", "not set"]]
+	elif signatory:
 		filters["custom_signatory"] = signatory
 	rows = frappe.get_all(
-		"Post Dated Cheques", filters=filters, fields=PDC_FIELDS, order_by="reference_date, name"
+		"Post Dated Cheques",
+		filters=filters,
+		or_filters=or_filters,
+		fields=PDC_FIELDS,
+		order_by="reference_date, name",
 	)
 	today_d = getdate(today())
 	by_signatory = defaultdict(lambda: [0, 0.0])
@@ -191,6 +220,54 @@ def cheques_to_sign_data(companies, signatory=None, limit=100):
 		key = p.custom_signatory or "(no signatory set)"
 		by_signatory[key][0] += 1
 		by_signatory[key][1] += flt(p.amount)
+
+	untracked = show_untracked and frappe.get_all(
+		"Post Dated Cheques",
+		filters={
+			"docstatus": 1,
+			"company": ["in", companies],
+			"payment_type": "Pay",
+			"status": "Pending",
+			"custom_signing_status": ["is", "not set"],
+		},
+		fields=[{"COUNT": "*", "as": "n"}, {"SUM": "amount", "as": "amount"}],
+	)
+	untracked = untracked[0] if untracked else {}
+	untracked_section = (
+		{
+			"count": cint(untracked.get("n")),
+			"amount": money(untracked.get("amount")),
+			"open_in_erp": list_url(
+				"Post Dated Cheques",
+				{
+					"company": company_filter(companies),
+					"payment_type": "Pay",
+					"docstatus": 1,
+					"status": "Pending",
+					"custom_signing_status": ["is", "not set"],
+				},
+			),
+		}
+		if show_untracked
+		else None
+	)
+
+	notes = ["Pay cheques whose Signing Status is 'To Sign'. New Pay cheques get 'To Sign' automatically."]
+	if include_unassigned:
+		notes.append("Includes cheques where no signatory has been chosen yet; they may be waiting for you.")
+	if untracked.get("n"):
+		notes.append(
+			"untracked_open_cheques are pending Pay cheques entered before signing was tracked (blank Signing "
+			"Status), so they are not counted as waiting for signature. Most were probably signed already; "
+			"accounts can set their Signing Status to track them."
+		)
+	link_filters = {
+		"company": company_filter(companies),
+		"payment_type": "Pay",
+		"docstatus": 1,
+		"custom_signing_status": "To Sign",
+		"custom_signatory": signatory if signatory and not include_unassigned else None,
+	}
 	return {
 		"count": len(rows),
 		"amount": money(sum(flt(p.amount) for p in rows)),
@@ -204,17 +281,21 @@ def cheques_to_sign_data(companies, signatory=None, limit=100):
 			for k, v in sorted(by_signatory.items(), key=lambda kv: -kv[1][1])
 		],
 		"cheques": cap([_pdc_row(p, today_d) for p in rows], limit),
-		"notes": [
-			"Pay cheques whose Signing Status is 'To Sign'. Cheques recorded before signing was tracked have a blank status and are not counted."
-		],
+		"untracked_open_cheques": untracked_section,
+		"open_in_erp": list_url("Post Dated Cheques", link_filters),
+		"notes": notes,
 	}
 
 
 @tool("core")
 def cheques_to_sign(company=None, signatory="me", limit=100):
-	"""Cheques waiting for signature. signatory: "me" (default), a user email, or "all" (accounts and CEO only)."""
+	"""Cheques waiting for signature. signatory: "me" (default), a user email, or "all" (accounts and CEO only).
+
+	For the CEO and System Managers, "me" also includes cheques with no signatory chosen yet.
+	"""
 	roles = user_roles()
-	accounts_view = has_full_access(roles) or bool(roles & TOOLSETS["accounts"])
+	full = has_full_access(roles)
+	accounts_view = full or bool(roles & TOOLSETS["accounts"])
 	who = (signatory or "me").strip()
 	if who == "me":
 		who = frappe.session.user
@@ -222,7 +303,8 @@ def cheques_to_sign(company=None, signatory="me", limit=100):
 		who = None
 	if not accounts_view and who != frappe.session.user:
 		raise frappe.PermissionError(_("You can only see cheques where you are the signatory."))
-	return cheques_to_sign_data(resolve_companies(company), who, limit)
+	include_unassigned = full and who == frappe.session.user
+	return cheques_to_sign_data(resolve_companies(company), who, limit, include_unassigned, accounts_view)
 
 
 @tool("accounts")
@@ -441,7 +523,11 @@ def payables_data(companies, to_d, reconciled_till, limit=100):
 			)
 			hit = returns.get((p.reference_no or "").strip().lstrip("0"))
 			if hit:
-				row["returned"] = {"journal_entry": hit[0], "date": hit[1]}
+				row["returned"] = {
+					"journal_entry": hit[0],
+					"date": hit[1],
+					"url": doc_url("Journal Entry", hit[0]),
+				}
 				returned.append(row)
 			items.append(row)
 
@@ -461,6 +547,8 @@ def payables_data(companies, to_d, reconciled_till, limit=100):
 		summary[period(i)][1] += i["amount"]
 		by_bank[i["bank_account"]][0] += 1
 		by_bank[i["bank_account"]][1] += i["amount"]
+	for i in items:
+		i["url"] = doc_url(i.get("source") or "Post Dated Cheques", i["document"])
 	items.sort(key=lambda i: (period(i), i["date"], i["document"]))
 	return {
 		"to_date": str(to_d),

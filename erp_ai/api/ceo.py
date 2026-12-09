@@ -4,7 +4,15 @@ import frappe
 from frappe.utils import add_days, flt, getdate, today
 
 from erp_ai.api import accounts, approvals, site
-from erp_ai.api._base import money, resolve_companies, resolve_projects, tool
+from erp_ai.api._base import (
+	company_filter,
+	doc_url,
+	list_url,
+	money,
+	resolve_companies,
+	resolve_projects,
+	tool,
+)
 
 
 def _section(fn, *args, **kwargs):
@@ -34,9 +42,23 @@ def _payments(companies, day):
 			"count": len(subset),
 			"amount": money(sum(flt(r.base_paid_amount) for r in subset)),
 			"largest": [
-				{"document": r.name, "party": r.party_name or r.party, "amount": money(r.base_paid_amount)}
+				{
+					"document": r.name,
+					"party": r.party_name or r.party,
+					"amount": money(r.base_paid_amount),
+					"url": doc_url("Payment Entry", r.name),
+				}
 				for r in subset[:5]
 			],
+			"open_in_erp": list_url(
+				"Payment Entry",
+				{
+					"company": company_filter(companies),
+					"docstatus": 1,
+					"posting_date": str(day),
+					"payment_type": kind,
+				},
+			),
 		}
 	return out
 
@@ -72,27 +94,34 @@ def daily_brief(date=None, company=None):
 		"site_work": {
 			"dprs": dpr.get("totals", dpr),
 			"by_project": _top(dpr.get("groups", []), "total_cost"),
+			"open_in_erp": dpr.get("open_in_erp"),
 		},
 		"manpower": {
 			"totals": people.get("totals", people),
 			"by_project": _top(people.get("groups", []), "worker_days"),
+			"open_in_erp": people.get("open_in_erp"),
 		},
 		"materials_issued": {
 			"totals": materials.get("totals", materials),
 			"by_project": _top(materials.get("groups", []), "value"),
+			"open_in_erp": materials.get("open_in_erp"),
 		},
 		"labour_cost": {
 			"totals": labour.get("totals", labour),
 			"by_project": _top(labour.get("groups", []), "labour_cost"),
+			"open_in_erp": labour.get("open_in_erp"),
 		},
 		"payments": _section(_payments, companies, day),
-		"cheques_next_7_days": {k: next_week.get(k) for k in ("due", "overdue", "by_bank")}
+		"cheques_next_7_days": {k: next_week.get(k) for k in ("due", "overdue", "by_bank", "open_in_erp")}
 		if "error" not in next_week
 		else next_week,
-		"cheques_to_sign": {k: to_sign.get(k) for k in ("count", "amount", "by_signatory")}
+		"cheques_to_sign": {
+			k: to_sign.get(k)
+			for k in ("count", "amount", "by_signatory", "untracked_open_cheques", "open_in_erp")
+		}
 		if "error" not in to_sign
 		else to_sign,
-		"waiting_for_ceo": {k: waiting.get(k) for k in ("count", "summary")}
+		"waiting_for_ceo": {k: waiting.get(k) for k in ("count", "summary")}  # summary has links
 		if "error" not in waiting
 		else waiting,
 		"bank": {k: bank.get(k) for k in ("total_by_company", "accounts")} if "error" not in bank else bank,

@@ -7,11 +7,15 @@ from frappe import _
 from frappe.utils import flt, getdate
 
 from erp_ai.api._base import (
+	between,
 	can_see_salaries,
 	cap,
 	choice,
+	company_filter,
 	date_range,
+	doc_url,
 	group_sum,
+	list_url,
 	money,
 	project_labels,
 	resolve_companies,
@@ -48,6 +52,26 @@ def _boq_labels(names):
 
 
 # ------------------------------------------------------------------ DPR
+
+
+def _link_filters(from_d, to_d, companies, projects, date_field="date", **extra):
+	"""ERP list filters matching a tool's date range, company and (single) project."""
+	return {
+		date_field: between(from_d, to_d),
+		"company": company_filter(companies),
+		"project": projects[0] if projects and len(projects) == 1 else None,
+		"docstatus": 1,
+		**extra,
+	}
+
+
+def _project_links(groups, rows, key, doctype, filters):
+	"""Give each project group a link to the ERP list for that project."""
+	project_of = {key(r): r.project for r in rows if r.project}
+	for g in groups:
+		if project_of.get(g["group"]):
+			g["open_in_erp"] = list_url(doctype, {**filters, "project": project_of[g["group"]]})
+	return groups
 
 
 def _dpr_rows(from_d, to_d, companies, projects, created_by=None, date_basis="work_date"):
@@ -100,6 +124,13 @@ def dpr_summary_data(
 	}
 	fields = ["area_covered", *DPR_COSTS]
 	totals = {"dpr_count": len(rows), **{f: money(sum(flt(r[f]) for r in rows)) for f in fields}}
+	link_filters = (
+		_link_filters(from_d, to_d, companies, projects, "date")
+		if date_basis == "work_date"
+		else _link_filters(from_d, to_d, companies, projects, "creation")
+	)
+	if created_by:
+		link_filters["owner"] = frappe.session.user if created_by == "me" else created_by
 	out = {
 		"from_date": str(from_d),
 		"to_date": str(to_d),
@@ -107,11 +138,14 @@ def dpr_summary_data(
 		"totals": totals,
 		"group_by": group_by,
 		"groups": group_sum(rows, keys[group_by], fields),
+		"open_in_erp": list_url("Daily Progress Record", link_filters),
 		"notes": [
 			"Counts submitted DPRs only.",
 			"area_covered is the quantity of work done, in each BOQ line's own unit, so it is only comparable within one BOQ line.",
 		],
 	}
+	if group_by == "project":
+		_project_links(out["groups"], rows, keys["project"], "Daily Progress Record", link_filters)
 	if not totals["labour_cost"] and rows:
 		out["notes"].append(
 			"DPR labour is empty for this period (sites stopped entering it after Sep 2026); use labour_cost for roster-based labour."
@@ -129,6 +163,7 @@ def dpr_summary_data(
 					"material_cost": money(r.material_cost),
 					"total_cost": money(r.total_cost),
 					"created_by": r.owner,
+					"url": doc_url("Daily Progress Record", r.name),
 				}
 				for r in rows
 			],
@@ -213,6 +248,9 @@ def manpower_data(from_d, to_d, companies, projects, group_by="project"):
 		"company": lambda r: r.company,
 	}
 	groups = group_sum(rosters, keys[group_by], ["workers"])
+	link_filters = _link_filters(from_d, to_d, companies, projects)
+	if group_by == "project":
+		_project_links(groups, rosters, keys["project"], "Daily Roster", link_filters)
 	for g in groups:
 		g["rosters"] = g.pop("count")
 		g["worker_days"] = g.pop("workers")
@@ -227,6 +265,7 @@ def manpower_data(from_d, to_d, companies, projects, group_by="project"):
 		},
 		"group_by": group_by,
 		"groups": groups,
+		"open_in_erp": list_url("Daily Roster", link_filters),
 		"notes": [
 			"From submitted Daily Rosters. worker_days = total workers on the roster (internal employees)."
 		],
@@ -265,6 +304,7 @@ def dpr_missing(from_date=None, to_date=None, company=None, project=None):
 			"engineer": r.custom_engineer_name or r.engineer,
 			"workers": r.workers,
 			"roster": r.name,
+			"url": doc_url("Daily Roster", r.name),
 		}
 		for r in rosters
 		if (r.project, str(r.date)) not in dpr_days
@@ -379,6 +419,9 @@ def material_data(from_d, to_d, companies, projects, item=None, group_by="item",
 		"warehouse": lambda r: r.s_warehouse,
 	}
 	groups = group_sum(rows, keys[group_by], ["qty", "value"])
+	link_filters = _link_filters(from_d, to_d, companies, projects, "posting_date", purpose="Material Issue")
+	if group_by == "project":
+		_project_links(groups, rows, keys["project"], "Stock Entry", link_filters)
 	for g in groups:
 		g["lines"] = g.pop("count")
 		if group_by != "item":
@@ -394,6 +437,7 @@ def material_data(from_d, to_d, companies, projects, item=None, group_by="item",
 		},
 		"group_by": group_by,
 		"groups": cap(groups),
+		"open_in_erp": list_url("Stock Entry", link_filters),
 		"notes": [
 			"Material Issue stock entries (submitted), valued at stock valuation rate. Covers DPR issues, bulk issues and auto-consumed consumables, each counted once.",
 			"Quantities are in the item's stock unit.",
@@ -533,6 +577,9 @@ def labour_data(from_d, to_d, companies, projects, group_by="project"):
 		key = lambda r: f"{r.employee} - {names.get(r.employee, '')}"  # noqa: E731
 	fields = ["worker_days", "wages", "overtime_hours", "overtime_amount"]
 	groups = group_sum(lines, key, fields)
+	link_filters = _link_filters(from_d, to_d, companies, projects)
+	if group_by == "project":
+		_project_links(groups, lines, key, "Daily Roster", link_filters)
 	for g in groups:
 		g.pop("count")
 		g["labour_cost"] = money(g["wages"] + g["overtime_amount"])
@@ -548,6 +595,18 @@ def labour_data(from_d, to_d, companies, projects, group_by="project"):
 		"dpr_labour_cost_for_comparison": money(dpr_labour),
 		"group_by": group_by,
 		"groups": cap(groups),
+		"open_in_erp": {
+			"rosters": list_url("Daily Roster", link_filters),
+			"overtime_slips": list_url(
+				"Overtime Slip",
+				{
+					"company": company_filter(companies),
+					"docstatus": ["!=", 2],
+					"start_date": ["<=", str(to_d)],
+					"end_date": [">=", str(from_d)],
+				},
+			),
+		},
 		"employees_without_salary_rate": sorted(missing_rate),
 		"notes": [
 			"wages = Daily Roster worker-days x daily rate, where daily rate = (salary base + variable) / 30 from the Salary Structure Assignment in force that day.",
