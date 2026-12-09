@@ -1,0 +1,25 @@
+{
+  "name": "mrg-erp-connector",
+  "version": "0.1.0",
+  "description": "Ask Claude about the MRG / SKADA ERP (DPRs, manpower, materials, labour cost, cheques, payables, approvals) with your own ERP permissions.",
+  "type": "module",
+  "main": "server/main.js",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server/main.js",
+    "build": "esbuild server/main.js --bundle --platform=node --format=esm --target=node18 --outfile=dist/server.mjs --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\"",
+    "test": "node --test test/*.test.js",
+    "package": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "^2.1.2",
+    "esbuild": "^0.28.2"
+  }
+}

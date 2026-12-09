@@ -1,0 +1,51 @@
+{
+  "name": "mrg-erp",
+  "version": "0.1.0",
+  "description": "Ask Claude about the MRG / SKADA ERP with your own ERP permissions. Read-only.",
+  "author": {
+    "name": "MRG Group IT"
+  },
+  "keywords": [
+    "erp",
+    "erpnext",
+    "construction",
+    "accounts",
+    "dpr"
+  ],
+  "userConfig": {
+    "base_url": {
+      "type": "string",
+      "title": "ERP address",
+      "description": "The ERP web address.",
+      "default": "https://erp.mrggroup.ae",
+      "required": true
+    },
+    "api_key": {
+      "type": "string",
+      "title": "API Key",
+      "description": "From the ERP: click your name > My Settings > API Access > Generate Keys.",
+      "sensitive": true,
+      "required": true
+    },
+    "api_secret": {
+      "type": "string",
+      "title": "API Secret",
+      "description": "Shown once when you generate the keys.",
+      "sensitive": true,
+      "required": true
+    }
+  },
+  "mcpServers": {
+    "mrg-erp": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server.mjs"
+      ],
+      "env": {
+        "ERP_BASE_URL": "${user_config.base_url}",
+        "ERP_API_KEY": "${user_config.api_key}",
+        "ERP_API_SECRET": "${user_config.api_secret}"
+      }
+    }
+  }
+}

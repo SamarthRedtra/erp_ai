@@ -15,8 +15,8 @@ What the app adds:
   and a "Mark as Signed" button for the signatory.
 - **MCP Request Log** audit DocType (kept 180 days).
 
-The connector itself (Claude Desktop extension and Claude Code plugin) lives in `mcp/` at the bench root;
-see `mcp/README.md` for roll-out steps.
+The connector itself (Claude Desktop extension and Claude Code plugin) is in [`mcp/`](mcp/README.md) in this repo, and
+this repo is also the private Claude plugin marketplace (`.claude-plugin/marketplace.json`). See `mcp/README.md` for roll-out steps.
 
 ### Installation
 

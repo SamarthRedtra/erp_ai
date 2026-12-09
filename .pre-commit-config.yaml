@@ -1,4 +1,4 @@
-exclude: 'node_modules|.git'
+exclude: 'node_modules|.git|mcp/plugins/|mcp/mrg-erp-connector/dist/'
 default_stages: [pre-commit]
 fail_fast: false
 
@@ -40,6 +40,7 @@ repos:
             (?x)^(
                 erp_ai/public/dist/.*|
                 .*node_modules.*|
+                mcp/.*|
                 .*boilerplate.*|
                 erp_ai/templates/includes/.*|
                 erp_ai/public/js/lib/.*
@@ -58,6 +59,7 @@ repos:
                 erp_ai/public/dist/.*|
                 cypress/.*|
                 .*node_modules.*|
+                mcp/.*|
                 .*boilerplate.*|
                 erp_ai/templates/includes/.*|
                 erp_ai/public/js/lib/.*

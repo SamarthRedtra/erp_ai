@@ -1,0 +1,17 @@
+{
+  "name": "mrg-group",
+  "owner": {
+    "name": "MRG Group IT"
+  },
+  "metadata": {
+    "description": "MRG Group's private Claude plugins."
+  },
+  "plugins": [
+    {
+      "name": "mrg-erp",
+      "source": "./mcp/plugins/mrg-erp",
+      "description": "Ask Claude about the MRG / SKADA ERP (DPRs, manpower, materials, labour cost, cheques, payables, approvals) with your own ERP permissions.",
+      "category": "productivity"
+    }
+  ]
+}
