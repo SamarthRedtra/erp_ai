@@ -225,7 +225,7 @@ export const TOOLS = [
     method: "erp_ai.api.ceo.daily_brief",
     title: "CEO daily brief",
     description:
-      "One-call summary of a day (default yesterday): DPRs and site work, manpower, materials issued, labour cost, payments made and received, cheques due in the next 7 days, cheques to sign, approvals waiting for the CEO, bank balances, and attendance and expiring employee documents.",
+      "One-call summary of a day (default yesterday): DPRs and site work, manpower, materials issued, labour cost, payments made and received, cheques due in the next 7 days, cheques to sign, approvals waiting for the CEO, bank balances, what looks stuck in project chats (last 3 days), and attendance and expiring employee documents.",
     input: { date: date("Day to summarise (default yesterday)."), company },
   },
   // ---------------------------------------------------------------- hr (HR Manager, HR User and CEO only)
@@ -317,6 +317,98 @@ export const TOOLS = [
       "One employee: job details, document expiry dates, current salary, leave balance, this month's attendance, last salary slip and outstanding advances.",
     input: { employee: z.string().describe("Employee ID or name.") },
   },
+  // ---------------------------------------------------------------- raven (project chat; CEO sees every project channel, others only their own)
+  {
+    name: "project_issues",
+    toolset: "raven",
+    method: "erp_ai.api.raven.project_issues",
+    title: "What is stuck on projects",
+    description:
+      "Scans project Raven channels (default open projects, last 14 days) for what looks stuck: asks and problems where the @mentioned person has not answered, the same thing raised again, urgent or blocked items, material not received, and project channels that went quiet. Grouped by project, worst first.",
+    input: {
+      project,
+      company,
+      days: z.number().int().min(1).max(90).optional().describe("Look back this many days (default 14)."),
+      limit: z.number().int().min(1).max(500).optional().describe("Max projects (default 100)."),
+    },
+  },
+  {
+    name: "project_update",
+    toolset: "raven",
+    method: "erp_ai.api.raven.project_update",
+    title: "Project update",
+    description:
+      "One project's picture for the last N days (default 7): project status and dates, chat activity by person, daily activity reports, what looks stuck and who it waits on, the latest 40 messages, and DPRs and manpower from the ERP when the user may see them.",
+    input: {
+      project: z.string().describe('Project ID (e.g. "1160", "SKD-46"), project number, or part of the project name.'),
+      days: z.number().int().min(1).max(90).optional().describe("Look back this many days (default 7)."),
+    },
+  },
+  {
+    name: "project_channels",
+    toolset: "raven",
+    method: "erp_ai.api.raven.project_channels",
+    title: "Project channels",
+    description:
+      "The project Raven channels the user can read, with activity over the last N days (default 7): messages, people, daily reports, days since anyone wrote, flagged and unanswered items, links to the channel and the project.",
+    input: {
+      company,
+      project,
+      status: z.enum(["open", "completed", "all"]).optional().describe("Project status (default open)."),
+      days: z.number().int().min(1).max(90).optional().describe("Look back this many days (default 7)."),
+      sort: z.enum(["attention", "activity", "quiet", "project"]).optional().describe("Default attention."),
+      limit: z.number().int().min(1).max(500).optional(),
+    },
+  },
+  {
+    name: "project_messages",
+    toolset: "raven",
+    method: "erp_ai.api.raven.project_messages",
+    title: "Read project chat",
+    description:
+      "Messages of one project's Raven channel, including thread replies, for a period (default the last 3 days), oldest first, with sender, mentions, replies, files, linked ERP documents and a link to each message. Filter by text or sender.",
+    input: {
+      project: z.string().describe('Project ID (e.g. "1160", "SKD-46"), project number, or part of the project name.'),
+      from_date: date("Start date (default 2 days ago)."),
+      to_date: date("End date (default today)."),
+      search: z.string().optional().describe("Only messages containing this text."),
+      sender: z.string().optional().describe("Part of the sender's name or email."),
+      include_bots: z.boolean().optional().describe("Include ERP notifications and system messages (default false)."),
+      limit: z.number().int().min(1).max(500).optional().describe("Max messages (default 200; newest kept)."),
+    },
+  },
+];
+
+// Ready-made checks, offered as prompts (same text as erp_ai/mcp_server.py PROMPTS).
+export const PROMPTS = [
+  {
+    name: "project_update",
+    toolset: "raven",
+    title: "Project update",
+    description: "Where one project stands and what is stuck, from its Raven channel and the ERP.",
+    args: {
+      project: z.string().describe('Project ID or name, e.g. "1188" or "UNEC".'),
+      days: z.string().optional().describe("How many days back (default 7)."),
+    },
+    text: ({ project, days = "7" }) => `Give me an update on project ${project} for the last ${days} days.
+Use project_update, and project_messages when you need more of the conversation to understand an item.
+Report briefly:
+1. Where the work stands: status, dates, latest daily activity, DPRs and manpower.
+2. What is stuck or waiting: what, who raised it, who it is waiting on and since when, with a link to the message. Read each flagged message and leave out anything that was resolved later.
+3. Problems or disputes raised.
+4. What I should push, decide or follow up, and with whom.`,
+  },
+  {
+    name: "stuck_projects",
+    toolset: "raven",
+    title: "What is stuck",
+    description: "Scan all your open projects' Raven channels for anything stuck, waiting or urgent.",
+    args: { days: z.string().optional().describe("How many days back (default 7).") },
+    text: ({ days = "7" }) => `Check all my open projects for anything stuck in the last ${days} days.
+Use project_issues, then project_messages for the projects that look worst to confirm each item.
+Give me a short list ranked by urgency: project, what is stuck, who it is waiting on, since when, and a link to the message. Leave out anything that later messages show was resolved.
+Then list the open projects whose channel has gone quiet, with how many days.`,
+  },
 ];
 
 export const INSTRUCTIONS = `You are connected to MRG AI ERP, the MRG Group ERP (ERPNext) for two companies: SKADA CONSTRUCTION L.L.C ("SKADA") and M R G INSULATION WORKS L.L.C ("MRG"). Amounts are AED.
@@ -331,11 +423,13 @@ Glossary:
 - Material consumption = Material Issue stock entries (from DPRs, bulk issue tool, auto-consumed consumables).
 - Labour cost = Daily Roster worker-days x daily rate (salary/30) + overtime (Overtime Slips). DPR labour was only entered Feb-Sep 2026.
 - Approvals run Pending Accounts -> Pending CEO.
+- Raven = the company chat. Every project has its own Raven channel ("<project ID>-<short name>") where the site team posts daily activity, material requests, inspections and problems.
 - HR: employees are on SKADA's payroll. Attendance = submitted Attendance records (biometric check-ins feed them). Visa, Emirates ID, passport, medical insurance and driving licence expiry dates are on the Employee record. HR tools are only offered to HR Manager, HR User and CEO; never pass HR details to anyone else.
 
 Guidance:
 - Dates are YYYY-MM-DD; "today" is in whoami. Resolve "yesterday", "this week", "last month" yourself.
 - Prefer the specific tools (dpr_summary, manpower, material_consumption, labour_cost, cheques_due, payables_forecast, pending_approvals, daily_brief, and for HR: hr_headcount, attendance_summary, leave_summary, payroll_summary, hr_document_expiry, employee_profile). Use find_records / run_report for anything else.
+- Project chat: project_issues = what looks stuck across projects; project_update = one project's full picture (chat, daily reports, DPRs, manpower); project_channels = which project channels are active, quiet or need attention; project_messages = read a project's conversation. Stuck flags come from keyword and @mention rules, so read the message before calling something stuck, and drop anything later messages show was resolved. Say what is stuck, who raised it, who it is waiting on and since when, and link the message with its url. Quote chat briefly; do not paste whole conversations. The CEO sees every project channel; others only the channels they are a member of; direct messages are never available.
 - If a result says truncated, tell the user the list is partial.
 - Read the notes returned with each result and mention any that affect the answer (e.g. missing data, wrong cheque dates).
 - Show money with thousands separators and 2 decimals. Keep answers short; offer a table, Excel or PDF if the user wants detail.

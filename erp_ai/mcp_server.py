@@ -20,7 +20,7 @@ from frappe.utils import cstr, strip_html
 from werkzeug.wrappers import Response
 
 import erp_ai
-from erp_ai.api import accounts, approvals, ceo, core, hr, site
+from erp_ai.api import accounts, approvals, ceo, core, hr, raven, site
 from erp_ai.api._base import allowed_toolsets
 
 SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
@@ -37,11 +37,13 @@ Glossary:
 - Material consumption = Material Issue stock entries (from DPRs, bulk issue tool, auto-consumed consumables).
 - Labour cost = Daily Roster worker-days x daily rate (salary/30) + overtime (Overtime Slips). DPR labour was only entered Feb-Sep 2026.
 - Approvals run Pending Accounts -> Pending CEO.
+- Raven = the company chat. Every project has its own Raven channel ("<project ID>-<short name>") where the site team posts daily activity, material requests, inspections and problems.
 - HR: employees are on SKADA's payroll. Attendance = submitted Attendance records (biometric check-ins feed them). Visa, Emirates ID, passport, medical insurance and driving licence expiry dates are on the Employee record. HR tools are only offered to HR Manager, HR User and CEO; never pass HR details to anyone else.
 
 Guidance:
 - Dates are YYYY-MM-DD; "today" is in whoami. Resolve "yesterday", "this week", "last month" yourself.
 - Prefer the specific tools (dpr_summary, manpower, material_consumption, labour_cost, cheques_due, payables_forecast, pending_approvals, daily_brief, and for HR: hr_headcount, attendance_summary, leave_summary, payroll_summary, hr_document_expiry, employee_profile). Use find_records / run_report for anything else.
+- Project chat: project_issues = what looks stuck across projects; project_update = one project's full picture (chat, daily reports, DPRs, manpower); project_channels = which project channels are active, quiet or need attention; project_messages = read a project's conversation. Stuck flags come from keyword and @mention rules, so read the message before calling something stuck, and drop anything later messages show was resolved. Say what is stuck, who raised it, who it is waiting on and since when, and link the message with its url. Quote chat briefly; do not paste whole conversations. The CEO sees every project channel; others only the channels they are a member of; direct messages are never available.
 - If a result says truncated, tell the user the list is partial.
 - Read the notes returned with each result and mention any that affect the answer (e.g. missing data, wrong cheque dates).
 - Show money with thousands separators and 2 decimals. Keep answers short; offer a table if the user wants detail.
@@ -177,7 +179,7 @@ TOOLS = [
 		required=["to_date"]),
 	# ceo
 	dict(name="daily_brief", toolset="ceo", fn=ceo.daily_brief, title="CEO daily brief",
-		description="One-call summary of a day (default yesterday): DPRs and site work, manpower, materials issued, labour cost, payments made and received, cheques due in the next 7 days, cheques to sign, approvals waiting for the CEO, bank balances, and attendance and expiring employee documents.",
+		description="One-call summary of a day (default yesterday): DPRs and site work, manpower, materials issued, labour cost, payments made and received, cheques due in the next 7 days, cheques to sign, approvals waiting for the CEO, bank balances, what looks stuck in project chats (last 3 days), and attendance and expiring employee documents.",
 		properties={"date": _date("Day to summarise (default yesterday)."), "company": COMPANY}),
 	# hr (HR Manager, HR User and CEO only)
 	dict(name="hr_headcount", toolset="hr", fn=hr.hr_headcount, title="Headcount",
@@ -206,9 +208,78 @@ TOOLS = [
 	dict(name="employee_profile", toolset="hr", fn=hr.employee_profile, title="Employee profile",
 		description="One employee: job details, document expiry dates, current salary, leave balance, this month's attendance, last salary slip and outstanding advances.",
 		properties={"employee": {"type": "string", "description": "Employee ID or name."}}, required=["employee"]),
+	# raven (project chat; CEO sees every project channel, others only their own)
+	dict(name="project_issues", toolset="raven", fn=raven.project_issues, title="What is stuck on projects",
+		description="Scans project Raven channels (default open projects, last 14 days) for what looks stuck: asks and problems where the @mentioned person has not answered, the same thing raised again, urgent or blocked items, material not received, and project channels that went quiet. Grouped by project, worst first.",
+		properties={"project": PROJECT, "company": COMPANY, "days": _int(1, 90, "Look back this many days (default 14)."), "limit": _int(1, 500, "Max projects (default 100).")}),
+	dict(name="project_update", toolset="raven", fn=raven.project_update, title="Project update",
+		description="One project's picture for the last N days (default 7): project status and dates, chat activity by person, daily activity reports, what looks stuck and who it waits on, the latest 40 messages, and DPRs and manpower from the ERP when the user may see them.",
+		properties={"project": PROJECT, "days": _int(1, 90, "Look back this many days (default 7).")}, required=["project"]),
+	dict(name="project_channels", toolset="raven", fn=raven.project_channels, title="Project channels",
+		description="The project Raven channels the user can read, with activity over the last N days (default 7): messages, people, daily reports, days since anyone wrote, flagged and unanswered items, links to the channel and the project.",
+		properties={"company": COMPANY, "project": PROJECT, "status": _enum(["open", "completed", "all"], "Project status (default open)."),
+			"days": _int(1, 90, "Look back this many days (default 7)."), "sort": _enum(["attention", "activity", "quiet", "project"], "Default attention."), "limit": _int(1, 500)}),
+	dict(name="project_messages", toolset="raven", fn=raven.project_messages, title="Read project chat",
+		description="Messages of one project's Raven channel, including thread replies, for a period (default the last 3 days), oldest first, with sender, mentions, replies, files, linked ERP documents and a link to each message. Filter by text or sender.",
+		properties={"project": PROJECT, "from_date": _date("Start date (default 2 days ago)."), "to_date": _date("End date (default today)."),
+			"search": {"type": "string", "description": "Only messages containing this text."}, "sender": {"type": "string", "description": "Part of the sender's name or email."},
+			"include_bots": {"type": "boolean", "description": "Include ERP notifications and system messages (default false)."}, "limit": _int(1, 500, "Max messages (default 200; newest kept).")},
+		required=["project"]),
 ]  # fmt: skip
 
 TOOLS_BY_NAME = {t["name"]: t for t in TOOLS}
+
+# ---------------------------------------------------------------- prompts (ready-made checks)
+
+PROMPTS = [
+	dict(name="project_update", toolset="raven", title="Project update",
+		description="Where one project stands and what is stuck, from its Raven channel and the ERP.",
+		arguments=[{"name": "project", "description": 'Project ID or name, e.g. "1188" or "UNEC".', "required": True},
+			{"name": "days", "description": "How many days back (default 7).", "required": False}],
+		text="""Give me an update on project {project} for the last {days} days.
+Use project_update, and project_messages when you need more of the conversation to understand an item.
+Report briefly:
+1. Where the work stands: status, dates, latest daily activity, DPRs and manpower.
+2. What is stuck or waiting: what, who raised it, who it is waiting on and since when, with a link to the message. Read each flagged message and leave out anything that was resolved later.
+3. Problems or disputes raised.
+4. What I should push, decide or follow up, and with whom."""),
+	dict(name="stuck_projects", toolset="raven", title="What is stuck",
+		description="Scan all your open projects' Raven channels for anything stuck, waiting or urgent.",
+		arguments=[{"name": "days", "description": "How many days back (default 7).", "required": False}],
+		text="""Check all my open projects for anything stuck in the last {days} days.
+Use project_issues, then project_messages for the projects that look worst to confirm each item.
+Give me a short list ranked by urgency: project, what is stuck, who it is waiting on, since when, and a link to the message. Leave out anything that later messages show was resolved.
+Then list the open projects whose channel has gone quiet, with how many days."""),
+]  # fmt: skip
+PROMPT_DEFAULTS = {"days": "7"}
+PROMPTS_BY_NAME = {p["name"]: p for p in PROMPTS}
+
+
+def _prompt_definition(p):
+	return {
+		"name": p["name"],
+		"title": p["title"],
+		"description": p["description"],
+		"arguments": p["arguments"],
+	}
+
+
+def _get_prompt(msg_id, params):
+	prompt = PROMPTS_BY_NAME.get((params or {}).get("name"))
+	if not prompt or prompt["toolset"] not in allowed_toolsets():
+		return _error(msg_id, -32602, f"Unknown or not permitted prompt: {(params or {}).get('name')}")
+	args = {**PROMPT_DEFAULTS, **{k: str(v) for k, v in ((params or {}).get("arguments") or {}).items() if v}}
+	missing = [a["name"] for a in prompt["arguments"] if a.get("required") and not args.get(a["name"])]
+	if missing:
+		return _error(msg_id, -32602, f"Missing argument(s): {', '.join(missing)}")
+	text = prompt["text"].format(**{a["name"]: args.get(a["name"], "") for a in prompt["arguments"]})
+	return _result(
+		msg_id,
+		{
+			"description": prompt["description"],
+			"messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+		},
+	)
 
 
 def _tool_definition(t):
@@ -312,7 +383,7 @@ def _dispatch(message):
 			msg_id,
 			{
 				"protocolVersion": version,
-				"capabilities": {"tools": {"listChanged": False}},
+				"capabilities": {"tools": {"listChanged": False}, "prompts": {"listChanged": False}},
 				"serverInfo": {"name": "mrg-ai-erp", "title": "MRG AI ERP", "version": erp_ai.__version__},
 				"instructions": INSTRUCTIONS,
 			},
@@ -324,8 +395,15 @@ def _dispatch(message):
 		return _result(msg_id, {"tools": [_tool_definition(t) for t in TOOLS if t["toolset"] in allowed]})
 	if method == "tools/call":
 		return _result(msg_id, _call_tool(params))
-	if method in ("resources/list", "prompts/list"):
-		return _result(msg_id, {method.split("/")[0]: []})
+	if method == "prompts/list":
+		allowed = set(allowed_toolsets())
+		return _result(
+			msg_id, {"prompts": [_prompt_definition(p) for p in PROMPTS if p["toolset"] in allowed]}
+		)
+	if method == "prompts/get":
+		return _get_prompt(msg_id, params)
+	if method == "resources/list":
+		return _result(msg_id, {"resources": []})
 	if is_notification:
 		return None  # e.g. notifications/initialized, notifications/cancelled
 	return _error(msg_id, -32601, f"Method not found: {method}")

@@ -6,9 +6,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 import { ErpClient, ErpError } from "./erp.js";
-import { INSTRUCTIONS, TOOLS } from "./tools.js";
+import { INSTRUCTIONS, PROMPTS, TOOLS } from "./tools.js";
 
-const VERSION = "0.1.0";
+const VERSION = "0.4.0";
 
 function asText(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 1) }] };
@@ -79,8 +79,21 @@ export async function buildServer(env = process.env, { fetchImpl, log = (m) => c
     );
     registered.push(tool.name);
   }
+  const prompts = [];
+  for (const prompt of PROMPTS) {
+    if (!allowed.has(prompt.toolset)) continue;
+    server.registerPrompt(
+      prompt.name,
+      { title: prompt.title, description: prompt.description, argsSchema: prompt.args },
+      (args) => ({
+        description: prompt.description,
+        messages: [{ role: "user", content: { type: "text", text: prompt.text(args || {}) } }],
+      }),
+    );
+    prompts.push(prompt.name);
+  }
   log(`[mrg-erp] connected as ${me.user} (${(me.roles || []).join(", ")}); tools: ${registered.join(", ")}`);
-  return { server, me, tools: registered };
+  return { server, me, tools: registered, prompts };
 }
 
 export async function main() {

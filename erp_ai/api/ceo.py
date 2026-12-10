@@ -3,8 +3,9 @@
 import frappe
 from frappe.utils import add_days, flt, getdate, today
 
-from erp_ai.api import accounts, approvals, hr, site
+from erp_ai.api import accounts, approvals, hr, raven, site
 from erp_ai.api._base import (
+	allowed_toolsets,
 	can_see_hr,
 	company_filter,
 	doc_url,
@@ -127,6 +128,21 @@ def daily_brief(date=None, company=None):
 		else waiting,
 		"bank": {k: bank.get(k) for k in ("total_by_company", "accounts")} if "error" not in bank else bank,
 	}
+	if "raven" in allowed_toolsets():
+		chat = _section(raven.issues_data, None, company, 3, 5)
+		out["project_chat_last_3_days"] = (
+			{
+				"summary": chat.get("summary"),
+				"top_projects": [
+					{k: p[k] for k in ("project", "flagged", "waiting_on_someone", "channel_url")}
+					for p in chat.get("projects", [])
+				],
+				"quiet_projects": len(chat.get("quiet_projects") or []),
+				"note": "Use project_issues or project_update for the messages.",
+			}
+			if "error" not in chat
+			else chat
+		)
 	if can_see_hr():  # HR figures only for HR Manager, HR User and CEO
 		attendance = _section(hr.attendance_data, day, day, companies)
 		expiry = _section(hr.expiry_data, companies, 30, None, True, 0)

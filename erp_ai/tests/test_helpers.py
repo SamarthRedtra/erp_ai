@@ -36,17 +36,32 @@ class TestHelpers(UnitTestCase):
 				self.assertRaises(_base.ToolDenied, _base.resolve_companies, "skada")
 
 	def test_toolsets_follow_roles(self):
-		with patch.object(frappe, "session", frappe._dict(user="x@test.local")):
+		with (
+			patch.object(frappe, "session", frappe._dict(user="x@test.local")),
+			patch.object(frappe, "get_installed_apps", return_value=["frappe", "raven"]),
+		):
 			self.assertEqual(_base.allowed_toolsets({"Site Engineer"}), [])  # no AI role
-			self.assertEqual(_base.allowed_toolsets({"AI Assistant User", "Site Engineer"}), ["core", "site"])
+			self.assertEqual(
+				_base.allowed_toolsets({"AI Assistant User", "Site Engineer"}), ["core", "site", "raven"]
+			)
 			self.assertEqual(
 				_base.allowed_toolsets({"AI Assistant User", "Accounts User"}),
-				["core", "purchase", "accounts"],
+				["core", "purchase", "accounts", "raven"],
 			)
 			self.assertEqual(set(_base.allowed_toolsets({"AI Assistant User", "CEO"})), set(_base.TOOLSETS))
 
+	def test_raven_tools_need_the_raven_app(self):
+		with (
+			patch.object(frappe, "session", frappe._dict(user="x@test.local")),
+			patch.object(frappe, "get_installed_apps", return_value=["frappe"]),
+		):
+			self.assertNotIn("raven", _base.allowed_toolsets({"AI Assistant User", "CEO"}))
+
 	def test_hr_is_only_for_hr_roles_and_ceo(self):
-		with patch.object(frappe, "session", frappe._dict(user="x@test.local")):
+		with (
+			patch.object(frappe, "session", frappe._dict(user="x@test.local")),
+			patch.object(frappe, "get_installed_apps", return_value=["frappe"]),
+		):
 			ai = {"AI Assistant User"}
 			self.assertEqual(_base.allowed_toolsets(ai | {"HR User"}), ["core", "hr"])
 			self.assertIn("hr", _base.allowed_toolsets(ai | {"HR Manager"}))

@@ -50,15 +50,18 @@ The site must be reachable over https from the internet, because claude.ai conne
 
    | Their ERP roles | What Claude can answer |
    |---|---|
-   | any | search records, open a record, run the reports they already have, cheques they must sign |
+   | any | search records, open a record, run the reports they already have, cheques they must sign, and the **project chat** of the Raven project channels they are a member of |
    | Site Engineer, Projects User, Project Manager, QS | DPRs, manpower, missing DPRs, material consumption |
    | Project Manager / Projects Manager, Accounts Manager, HR Manager | labour cost (per employee only for HR Manager, Accounts Manager, CEO) |
    | Purchase / Stock / Accounts | pending approvals |
    | Accounts User / Manager | cheques due, cheque lookup, bank balances, payables forecast |
    | HR Manager, HR User, CEO | HR: headcount, attendance, leave, payroll, document expiry, employee profile |
    | CEO or System Manager | everything, plus the daily brief (HR only for CEO; a System Manager without an HR role gets no HR) |
+   | CEO | project chat of **every** Raven project channel, also the ones they are not a member of |
 
    **HR data is only for HR Manager, HR User and CEO.** Other users get no HR tools, and the general tools refuse HR documents (Employee, Attendance, Leave, Salary Slip, Payroll and the rest of the HR and Payroll modules) and HR reports, even if their ERP roles could open them.
+
+   **Project chat (Raven)**: everyone reads only the project channels they are a member of in Raven, like in Raven itself; only the CEO role reads every project channel. Direct messages and channels not linked to a project are never read by Claude.
 
    Companies and projects are limited by their **User Permissions** (Company, Project) and **Project Tab Access**.
 2. **claude.ai users need nothing else**: they sign in with their normal ERP login.
@@ -146,15 +149,31 @@ Quick check of the claude.ai endpoint (no login needed): `curl -si -X POST https
 | `cheque_lookup` | accounts | one cheque number end to end |
 | `bank_balances` | accounts | book balance per bank account, last reconciled date |
 | `payables_forecast` | accounts | uncleared bank payments + PDCs up to a date, returned cheques flagged |
-| `daily_brief` | CEO | one-call summary of a day (with attendance and expiring documents for the CEO) |
+| `daily_brief` | CEO | one-call summary of a day, with projects whose chat shows stuck items in the last 3 days (and attendance and expiring documents for the CEO) |
 | `hr_headcount` | HR | active employees by department / designation / nationality / ..., joiners and leavers |
 | `attendance_summary` | HR | present, absent, on leave, late, and employees with no attendance marked |
 | `leave_summary` | HR | who is on leave, applications waiting for approval, one employee's balance |
 | `payroll_summary` | HR | a payroll month (26th to 25th): slips, gross / deductions / net, payroll entries, additional salary, overtime, missing slips, advances |
 | `hr_document_expiry` | HR | visas, Emirates IDs, passports, medical insurance, driving licences expired or due, mistyped dates flagged |
 | `employee_profile` | HR | one employee: job, documents, salary, leave balance, attendance, last slip |
+| `project_issues` | project chat | what looks stuck across project channels: @mentions not answered, the same thing raised again, urgent / blocked / material not received, quiet channels |
+| `project_update` | project chat | one project: status and dates, chat activity, daily activity reports, what is stuck and who it waits on, latest messages, DPRs and manpower |
+| `project_channels` | project chat | project channels with activity, days quiet, flagged and unanswered items |
+| `project_messages` | project chat | read one project's conversation (with thread replies) for a period; filter by text or sender |
+
+**How "stuck" is found.** Simple rules, not AI: a message is flagged when it has problem, chase or urgency words (waiting, still, pending, not received, where is, urgent, asap, stuck, hold, rejected, issue, leak, delay, ...) together with an @mention, a question or a second such word. An @mentioned person counts as "waiting on" until they write in that channel or its threads. Daily activity posts are not flagged. Claude reads the flagged messages and leaves out what was resolved later.
+
+### Ready-made prompts
+
+| Prompt | What it does |
+|---|---|
+| **Project update** (`project_update`, asks for a project) | where the project stands, what is stuck and who it waits on, problems raised, what to push |
+| **What is stuck** (`stuck_projects`) | scans all open projects, ranks stuck items by urgency, lists quiet projects |
+
+In claude.ai and Claude Desktop they are in the **+** menu under the connector; in Claude Code they are slash commands (`/mcp__mrg-erp__project_update`). Users can also just ask, e.g. "what is stuck on 1188?".
 
 ## 6. Security notes
+- Project chat: Claude reads Raven messages only through these tools, with the rules in section 2. The text of the messages Claude reads goes to Anthropic like any other tool result.
 - Read-only: no tool creates, changes or deletes anything. (The "Mark as Signed" button on a cheque is in the ERP, not in Claude.)
 - Every call is logged in **MCP Request Log** (user, tool, arguments, rows, time); kept 180 days.
 - Never share API keys. Each person uses their own; regenerate keys if a laptop is lost.

@@ -39,7 +39,12 @@ TOOLSETS = {
 	"accounts": {"Accounts User", "Accounts Manager"},
 	"ceo": set(),  # FULL_ACCESS only
 	"hr": {"HR Manager", "HR User", "CEO"},
+	"raven": set(),  # any AI Assistant User, limited to their own Raven project channels
 }
+# Toolsets every AI Assistant User gets.
+OPEN_TOOLSETS = {"core", "raven"}
+# Toolsets that need another app on the site.
+TOOLSET_APPS = {"raven": "raven"}
 # Toolsets that full access does NOT unlock on its own: only their listed roles open them.
 # HR data is for HR Manager, HR User and CEO only (not for a System Manager without one of those).
 EXCLUSIVE_TOOLSETS = {"hr"}
@@ -74,10 +79,12 @@ def allowed_toolsets(roles=None):
 	if AI_ROLE not in roles and frappe.session.user != "Administrator":
 		return []
 	full = has_full_access(roles)
+	installed = set(frappe.get_installed_apps())
 	return [
 		name
 		for name, needed in TOOLSETS.items()
-		if name == "core" or roles & needed or (full and name not in EXCLUSIVE_TOOLSETS)
+		if TOOLSET_APPS.get(name, "frappe") in installed
+		and (name in OPEN_TOOLSETS or roles & needed or (full and name not in EXCLUSIVE_TOOLSETS))
 	]
 
 
@@ -152,6 +159,24 @@ def project_scope():
 	return scope
 
 
+def match_projects(project):
+	"""Projects matching an ID (e.g. "1160"), project number, short name or part of the name."""
+	project = str(project).strip()
+	if frappe.db.exists("Project", project):
+		return [project]
+	like = f"%{project}%"
+	return frappe.get_all(
+		"Project",
+		or_filters=[
+			["custom_project_no", "=", project],
+			["custom_project_short_name", "like", like],
+			["project_name", "like", like],
+		],
+		pluck="name",
+		limit=20,
+	)
+
+
 def resolve_projects(project=None):
 	"""Return a list of project names to filter on, or None for "all projects the user may see".
 
@@ -160,21 +185,7 @@ def resolve_projects(project=None):
 	scope = project_scope()
 	if not project:
 		return scope
-	project = str(project).strip()
-	if frappe.db.exists("Project", project):
-		found = [project]
-	else:
-		like = f"%{project}%"
-		found = frappe.get_all(
-			"Project",
-			or_filters=[
-				["custom_project_no", "=", project],
-				["custom_project_short_name", "like", like],
-				["project_name", "like", like],
-			],
-			pluck="name",
-			limit=20,
-		)
+	found = match_projects(project)
 	if scope is not None:
 		found = [p for p in found if p in scope]
 	if not found:

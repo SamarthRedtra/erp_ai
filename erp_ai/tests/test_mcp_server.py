@@ -1,6 +1,7 @@
 import inspect
 import re
 from pathlib import Path
+from unittest.mock import patch
 
 from frappe.tests import UnitTestCase
 
@@ -11,12 +12,52 @@ DESKTOP_TOOLS = Path(__file__).parents[2] / "mcp" / "mrg-erp-connector" / "serve
 
 
 class TestMcpServer(UnitTestCase):
+	def _desktop(self):
+		tools, prompts = DESKTOP_TOOLS.read_text().split("export const PROMPTS", 1)
+		pattern = r'name: "(\w+)",\s*toolset: "(\w+)"'
+		return dict(re.findall(pattern, tools)), dict(re.findall(pattern, prompts))
+
 	def test_web_and_desktop_offer_the_same_tools(self):
-		source = DESKTOP_TOOLS.read_text()
-		desktop = dict(re.findall(r'name: "(\w+)",\s*toolset: "(\w+)"', source))
+		desktop, _prompts = self._desktop()
 		web = {t["name"]: t["toolset"] for t in mcp_server.TOOLS}
 		self.assertTrue(desktop, "could not read tool names from tools.js")
 		self.assertEqual(web, desktop)
+
+	def test_web_and_desktop_offer_the_same_prompts(self):
+		_tools, desktop = self._desktop()
+		self.assertEqual({p["name"]: p["toolset"] for p in mcp_server.PROMPTS}, desktop)
+		for p in mcp_server.PROMPTS:
+			self.assertIn(p["toolset"], _base.TOOLSETS)
+			placeholders = set(re.findall(r"{(\w+)}", p["text"]))
+			self.assertEqual(placeholders, {a["name"] for a in p["arguments"]}, p["name"])
+
+	def test_prompts_list_and_get(self):
+		with patch.object(mcp_server, "allowed_toolsets", return_value=["core", "raven"]):
+			listed = mcp_server._dispatch({"jsonrpc": "2.0", "id": 1, "method": "prompts/list"})
+			self.assertEqual(
+				{p["name"] for p in listed["result"]["prompts"]}, {"project_update", "stuck_projects"}
+			)
+			got = mcp_server._dispatch(
+				{
+					"jsonrpc": "2.0",
+					"id": 2,
+					"method": "prompts/get",
+					"params": {"name": "project_update", "arguments": {"project": "1188"}},
+				}
+			)
+			text = got["result"]["messages"][0]["content"]["text"]
+			self.assertIn("project 1188 for the last 7 days", text)
+			missing = mcp_server._dispatch(
+				{"jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": {"name": "project_update"}}
+			)
+			self.assertEqual(missing["error"]["code"], -32602)
+		with patch.object(mcp_server, "allowed_toolsets", return_value=["core"]):
+			listed = mcp_server._dispatch({"jsonrpc": "2.0", "id": 4, "method": "prompts/list"})
+			self.assertEqual(listed["result"]["prompts"], [])
+			refused = mcp_server._dispatch(
+				{"jsonrpc": "2.0", "id": 5, "method": "prompts/get", "params": {"name": "stuck_projects"}}
+			)
+			self.assertEqual(refused["error"]["code"], -32602)
 
 	def test_tool_schemas_match_python_signatures(self):
 		for t in mcp_server.TOOLS:

@@ -10,7 +10,7 @@
     {
       "name": "mrg-erp",
       "source": "./mcp/plugins/mrg-erp",
-      "description": "MRG AI ERP: ask Claude about the MRG / SKADA ERP (DPRs, manpower, materials, labour cost, cheques, payables, approvals, HR) with your own ERP permissions.",
+      "description": "MRG AI ERP: ask Claude about the MRG / SKADA ERP (DPRs, manpower, materials, labour cost, cheques, payables, approvals, HR, project chat from Raven) with your own ERP permissions.",
       "category": "productivity"
     }
   ]

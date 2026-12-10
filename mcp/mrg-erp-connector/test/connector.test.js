@@ -35,6 +35,16 @@ test("only tools for the user's toolsets are offered", async () => {
   assert.ok(!tools.includes("cheques_due") && !tools.includes("daily_brief") && !tools.includes("labour_cost"));
 });
 
+test("project chat tools and prompts come with the raven toolset", async () => {
+  const whoami = (toolsets) => fakeFetch({ "erp_ai.api.core.whoami": [200, { message: { user: "a@b", roles: [], toolsets } }] });
+  const without = await buildServer(env, { fetchImpl: whoami(["core"]), log: quiet });
+  assert.ok(!without.tools.includes("project_issues"));
+  assert.deepEqual(without.prompts, []);
+  const withRaven = await buildServer(env, { fetchImpl: whoami(["core", "raven"]), log: quiet });
+  assert.ok(withRaven.tools.includes("project_issues") && withRaven.tools.includes("project_update"));
+  assert.deepEqual(withRaven.prompts, ["project_update", "stuck_projects"]);
+});
+
 test("bad keys leave only connection_status", async () => {
   const fetchImpl = fakeFetch({ "erp_ai.api.core.whoami": [401, { exc_type: "AuthenticationError" }] });
   const { tools } = await buildServer(env, { fetchImpl, log: quiet });
