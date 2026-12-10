@@ -15,13 +15,16 @@ from frappe.utils import cint, getdate, today
 import erp_ai
 from erp_ai.api._base import (
 	AI_ROLE,
+	HR_MODULES,
 	MAX_ROWS,
 	allowed_companies,
 	allowed_toolsets,
+	can_see_hr,
 	can_see_salaries,
 	cap,
 	doc_url,
 	erp_url,
+	is_hr_doctype,
 	list_url,
 	project_labels,
 	project_scope,
@@ -49,13 +52,7 @@ BLOCKED_DOCTYPES = {
 	"Deleted Document",
 	"System Settings",
 }
-SALARY_DOCTYPES = {
-	"Salary Slip",
-	"Salary Structure Assignment",
-	"Salary Structure",
-	"Additional Salary",
-	"Payroll Entry",
-}
+HR_ONLY = _("HR records (employees, attendance, leave, payroll) are limited to HR Manager, HR User and CEO.")
 SKIP_ROLES = {"All", "Guest", "Desk User", "Administrator"}
 DOC_KEYS_TO_DROP = {"_user_tags", "_comments", "_assign", "_liked_by", "_seen", "doctype"}
 
@@ -65,8 +62,8 @@ def _check_doctype(doctype):
 		frappe.throw(_("Unknown document type: {0}").format(doctype))
 	if doctype in BLOCKED_DOCTYPES:
 		raise frappe.PermissionError(_("{0} is not available through the connector.").format(doctype))
-	if doctype in SALARY_DOCTYPES and not can_see_salaries():
-		raise frappe.PermissionError(_("Salary records are limited to HR, Accounts Manager and CEO."))
+	if is_hr_doctype(doctype) and not can_see_hr():
+		raise frappe.PermissionError(HR_ONLY)
 	meta = frappe.get_meta(doctype)
 	if meta.istable:
 		frappe.throw(_("{0} is a child table; open its parent document instead.").format(doctype))
@@ -102,6 +99,7 @@ def whoami():
 		"companies": allowed_companies(),
 		"projects": "all" if scope is None else {"count": len(scope), "sample": project_labels(scope[:50])},
 		"can_see_salaries": can_see_salaries(),
+		"can_see_hr": can_see_hr(roles),
 		"today": str(getdate(today())),
 		"currency": "AED",
 		"erp_url": erp_url(),
@@ -224,10 +222,12 @@ def list_reports(search=None, module=None):
 	for r in frappe.get_all("Has Role", filters={"parenttype": "Report"}, fields=["parent", "role"]):
 		restricted.setdefault(r.parent, set()).add(r.role)
 	full = "System Manager" in roles
+	hr = can_see_hr(roles)
 	allowed = [
 		r
 		for r in reports
 		if (full or r.name not in restricted or restricted[r.name] & roles)
+		and (hr or not _is_hr_report(r))
 		and frappe.has_permission(r.ref_doctype, "report")
 	]
 	return cap(allowed)
@@ -249,6 +249,7 @@ def report_filters(report_name):
 	"""Best-effort list of a report's filters (name, label, type, required), read from its script."""
 	from frappe.desk.query_report import get_script
 
+	_check_report(report_name)
 	script = (get_script(report_name) or {}).get("script") or ""
 	filters = []
 	for m in _FILTER_BLOCK.finditer(script):
@@ -283,10 +284,24 @@ def _column_key(col):
 	return frappe.scrub(label), label, fieldtype
 
 
+def _is_hr_report(report):
+	return report.module in HR_MODULES or bool(report.ref_doctype and is_hr_doctype(report.ref_doctype))
+
+
+def _check_report(report_name):
+	report = frappe.db.get_value("Report", report_name, ["name", "module", "ref_doctype"], as_dict=True)
+	if not report:
+		frappe.throw(_("Unknown report: {0}").format(report_name))
+	if _is_hr_report(report) and not can_see_hr():
+		raise frappe.PermissionError(HR_ONLY)
+
+
 @tool("core")
 def run_report(report_name, filters=None, limit=200):
 	"""Run a report with filters; returns columns and up to 500 rows (plus the total row if any)."""
 	from frappe.desk.query_report import run
+
+	_check_report(report_name)
 
 	filters = _parse(filters, {}) or {}
 	result = run(report_name, filters=filters, ignore_prepared_report=True, are_default_filters=False)

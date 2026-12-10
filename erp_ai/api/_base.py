@@ -38,7 +38,15 @@ TOOLSETS = {
 	"purchase": {"Purchase User", "Purchase Manager", "Stock Manager", "Accounts User", "Accounts Manager"},
 	"accounts": {"Accounts User", "Accounts Manager"},
 	"ceo": set(),  # FULL_ACCESS only
+	"hr": {"HR Manager", "HR User", "CEO"},
 }
+# Toolsets that full access does NOT unlock on its own: only their listed roles open them.
+# HR data is for HR Manager, HR User and CEO only (not for a System Manager without one of those).
+EXCLUSIVE_TOOLSETS = {"hr"}
+HR_ROLES = TOOLSETS["hr"]
+# Modules whose document types and reports count as HR data (HRMS and redtra_customisation).
+HR_MODULES = {"HR", "Payroll", "rhr", "rpayroll"}
+HR_SETUP_DOCTYPES = {"Employee", "Employee Group"}
 # Who may see cost per individual employee (it reveals salary).
 SALARY_ROLES = FULL_ACCESS | {"HR Manager", "Accounts Manager"}
 
@@ -65,9 +73,12 @@ def allowed_toolsets(roles=None):
 	roles = roles or user_roles()
 	if AI_ROLE not in roles and frappe.session.user != "Administrator":
 		return []
-	if has_full_access(roles):
-		return list(TOOLSETS)
-	return [name for name, needed in TOOLSETS.items() if name == "core" or roles & needed]
+	full = has_full_access(roles)
+	return [
+		name
+		for name, needed in TOOLSETS.items()
+		if name == "core" or roles & needed or (full and name not in EXCLUSIVE_TOOLSETS)
+	]
 
 
 def require(toolset):
@@ -75,6 +86,17 @@ def require(toolset):
 		if AI_ROLE not in user_roles():
 			raise ToolDenied(_("Your ERP user does not have the {0} role.").format(AI_ROLE))
 		raise ToolDenied(_("Your ERP roles do not include access to {0} reports.").format(toolset))
+
+
+def can_see_hr(roles=None):
+	return bool((roles or user_roles()) & HR_ROLES)
+
+
+def is_hr_doctype(doctype):
+	if doctype in HR_SETUP_DOCTYPES:
+		return True
+	module = frappe.get_cached_value("DocType", doctype, "module")
+	return module in HR_MODULES
 
 
 def can_see_salaries():

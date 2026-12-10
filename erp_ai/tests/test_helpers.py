@@ -45,6 +45,24 @@ class TestHelpers(UnitTestCase):
 			)
 			self.assertEqual(set(_base.allowed_toolsets({"AI Assistant User", "CEO"})), set(_base.TOOLSETS))
 
+	def test_hr_is_only_for_hr_roles_and_ceo(self):
+		with patch.object(frappe, "session", frappe._dict(user="x@test.local")):
+			ai = {"AI Assistant User"}
+			self.assertEqual(_base.allowed_toolsets(ai | {"HR User"}), ["core", "hr"])
+			self.assertIn("hr", _base.allowed_toolsets(ai | {"HR Manager"}))
+			self.assertIn("hr", _base.allowed_toolsets(ai | {"CEO"}))
+			# System Manager unlocks everything except HR
+			system_manager = _base.allowed_toolsets(ai | {"System Manager"})
+			self.assertNotIn("hr", system_manager)
+			self.assertIn("accounts", system_manager)
+			self.assertNotIn("hr", _base.allowed_toolsets(ai | {"Accounts Manager", "Site Engineer"}))
+
+	def test_hr_doctypes(self):
+		for doctype in ("Employee", "Attendance", "Salary Slip", "Leave Application"):
+			self.assertTrue(_base.is_hr_doctype(doctype), doctype)
+		for doctype in ("Purchase Order", "Daily Roster", "Project"):
+			self.assertFalse(_base.is_hr_doctype(doctype), doctype)
+
 	def test_row_count(self):
 		self.assertEqual(_base._row_count({"groups": {"rows": [1], "total_rows": 7}}), 7)
 		self.assertEqual(_base._row_count({"count": 3}), 3)

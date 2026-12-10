@@ -8,9 +8,32 @@ def after_install():
 	after_migrate()
 
 
+BRAND = "MRG AI ERP"
+FRAPPE_DEFAULT_RESOURCE_NAME = "Frappe Framework Application"
+FRAPPE_DEFAULT_RESOURCE_DOCS = "https://docs.frappe.io/framework"
+
+
 def after_migrate():
 	ensure_role()
 	create_custom_fields(SIGNING_FIELDS, update=True)
+	set_oauth_branding()
+
+
+def set_oauth_branding():
+	"""Name the ERP "MRG AI ERP" in the OAuth metadata that claude.ai shows when people connect.
+
+	Only replaces Frappe's defaults, so a name set by hand in OAuth Settings is kept.
+	"""
+	settings = (
+		frappe.db.get_value(
+			"OAuth Settings", "OAuth Settings", ["resource_name", "resource_documentation"], as_dict=True
+		)
+		or frappe._dict()
+	)
+	if (settings.resource_name or FRAPPE_DEFAULT_RESOURCE_NAME) == FRAPPE_DEFAULT_RESOURCE_NAME:
+		frappe.db.set_single_value("OAuth Settings", "resource_name", BRAND)
+	if settings.resource_documentation == FRAPPE_DEFAULT_RESOURCE_DOCS:
+		frappe.db.set_single_value("OAuth Settings", "resource_documentation", "")
 
 
 def ensure_role():
@@ -20,7 +43,7 @@ def ensure_role():
 				"doctype": "Role",
 				"role_name": AI_ROLE,
 				"desk_access": 1,
-				"description": "Can use the MRG ERP connector for Claude. Data access still follows the user's other roles.",
+				"description": "Can use the MRG AI ERP connector for Claude. Data access still follows the user's other roles.",
 			}
 		).insert(ignore_permissions=True)
 

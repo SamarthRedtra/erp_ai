@@ -22,7 +22,7 @@ fs.copyFileSync(path.join(root, "dist", "server.mjs"), path.join(stage, "server"
 const manifest = {
   manifest_version: "0.3",
   name: "mrg-erp",
-  display_name: "MRG ERP",
+  display_name: "MRG AI ERP",
   version: pkg.version,
   description: "Ask Claude about the MRG / SKADA ERP with your own ERP permissions.",
   long_description:

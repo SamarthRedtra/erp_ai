@@ -1,4 +1,4 @@
-# MRG ERP connector for Claude
+# MRG AI ERP connector for Claude
 
 Lets staff ask Claude about the ERP ("how many DPRs did we make yesterday?", "which cheques do I need to sign?", "payables till March"). Each person connects as **themselves** (ERP sign-in on claude.ai, or their own API key in Claude Desktop/Code), so Claude only sees what that person can see in the ERP. Everything is read-only.
 
@@ -40,7 +40,7 @@ Check: the **MCP Request Log** list opens, and a Post Dated Cheque (Pay) shows a
 For claude.ai, also check **OAuth Settings** in the ERP (already set on erp.mrggroup.ae as of 9 Dec 2026):
 - **Enable Dynamic Client Registration**, **Show Auth Server Metadata** and **Show Protected Resource Metadata** are ticked.
 - **Skip Authorization** is left at "Force", so people see the ERP's Allow/Deny screen once.
-- Optional: set **Resource Name** to "MRG ERP".
+- **Resource Name** is what claude.ai shows as the service name. Migrate sets it to "MRG AI ERP" when it still has Frappe's default ("Frappe Framework Application"); a name you set yourself is kept.
 
 The site must be reachable over https from the internet, because claude.ai connects from Anthropic's servers rather than from the person's computer.
 
@@ -55,7 +55,10 @@ The site must be reachable over https from the internet, because claude.ai conne
    | Project Manager / Projects Manager, Accounts Manager, HR Manager | labour cost (per employee only for HR Manager, Accounts Manager, CEO) |
    | Purchase / Stock / Accounts | pending approvals |
    | Accounts User / Manager | cheques due, cheque lookup, bank balances, payables forecast |
-   | CEO or System Manager | everything, plus the daily brief |
+   | HR Manager, HR User, CEO | HR: headcount, attendance, leave, payroll, document expiry, employee profile |
+   | CEO or System Manager | everything, plus the daily brief (HR only for CEO; a System Manager without an HR role gets no HR) |
+
+   **HR data is only for HR Manager, HR User and CEO.** Other users get no HR tools, and the general tools refuse HR documents (Employee, Attendance, Leave, Salary Slip, Payroll and the rest of the HR and Payroll modules) and HR reports, even if their ERP roles could open them.
 
    Companies and projects are limited by their **User Permissions** (Company, Project) and **Project Tab Access**.
 2. **claude.ai users need nothing else**: they sign in with their normal ERP login.
@@ -67,10 +70,10 @@ The site must be reachable over https from the internet, because claude.ai conne
 ### claude.ai web, mobile and Desktop app (recommended: nothing to install, no keys)
 Connector URL: **`https://erp.mrggroup.ae/api/method/erp_ai.mcp_server.handle`**
 
-- **Team / Enterprise plan:** an Owner adds it once: Organization settings > **Connectors** > **Add custom connector**. Name it `MRG ERP`, paste the URL, and leave the advanced OAuth fields empty. Then each member opens **Settings > Connectors**, finds **MRG ERP** and clicks **Connect**.
+- **Team / Enterprise plan:** an Owner adds it once: Organization settings > **Connectors** > **Add custom connector**. Name it `MRG AI ERP`, paste the URL, and leave the advanced OAuth fields empty. Then each member opens **Settings > Connectors**, finds **MRG AI ERP** and clicks **Connect**.
 - **Pro / Max plan:** each person adds it in **Settings > Connectors > Add custom connector** with the same name and URL, then clicks **Connect**.
 - **Connect** opens the ERP login page. Sign in with your ERP account and click **Allow** on "Confirm Access". It then works in claude.ai on the web, in the Claude mobile apps and in the Claude Desktop app with the same Claude account.
-- In a chat, make sure **MRG ERP** is switched on in the tools menu, then ask "What does the ERP say about yesterday?"
+- In a chat, make sure **MRG AI ERP** is switched on in the tools menu, then ask "What does the ERP say about yesterday?"
 
 Claude acts as the person who signed in, with their roles, companies and projects. The sign-in lasts one hour and renews itself; it stops working when their role is removed, their tokens are revoked or the user is disabled.
 
@@ -78,7 +81,7 @@ Claude acts as the person who signed in, with their roles, companies and project
 
 ### Claude Desktop extension (local, API key)
 - **Admin, once:** Organization settings > Connectors > Desktop extensions: upload `dist/mrg-erp.mcpb` and allow it.
-- **Each person:** Claude Desktop > Settings > Extensions > **MRG ERP** > Install. Enter:
+- **Each person:** Claude Desktop > Settings > Extensions > **MRG AI ERP** > Install. Enter:
   - **ERP address**: `https://erp.mrggroup.ae` (already filled)
   - **API Key** and **API Secret** from step 2
 
@@ -143,7 +146,13 @@ Quick check of the claude.ai endpoint (no login needed): `curl -si -X POST https
 | `cheque_lookup` | accounts | one cheque number end to end |
 | `bank_balances` | accounts | book balance per bank account, last reconciled date |
 | `payables_forecast` | accounts | uncleared bank payments + PDCs up to a date, returned cheques flagged |
-| `daily_brief` | CEO | one-call summary of a day |
+| `daily_brief` | CEO | one-call summary of a day (with attendance and expiring documents for the CEO) |
+| `hr_headcount` | HR | active employees by department / designation / nationality / ..., joiners and leavers |
+| `attendance_summary` | HR | present, absent, on leave, late, and employees with no attendance marked |
+| `leave_summary` | HR | who is on leave, applications waiting for approval, one employee's balance |
+| `payroll_summary` | HR | a payroll month (26th to 25th): slips, gross / deductions / net, payroll entries, additional salary, overtime, missing slips, advances |
+| `hr_document_expiry` | HR | visas, Emirates IDs, passports, medical insurance, driving licences expired or due, mistyped dates flagged |
+| `employee_profile` | HR | one employee: job, documents, salary, leave balance, attendance, last slip |
 
 ## 6. Security notes
 - Read-only: no tool creates, changes or deletes anything. (The "Mark as Signed" button on a cheque is in the ERP, not in Claude.)

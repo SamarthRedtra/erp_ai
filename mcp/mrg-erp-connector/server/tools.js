@@ -225,12 +225,101 @@ export const TOOLS = [
     method: "erp_ai.api.ceo.daily_brief",
     title: "CEO daily brief",
     description:
-      "One-call summary of a day (default yesterday): DPRs and site work, manpower, materials issued, labour cost, payments made and received, cheques due in the next 7 days, cheques to sign, approvals waiting for the CEO, bank balances.",
+      "One-call summary of a day (default yesterday): DPRs and site work, manpower, materials issued, labour cost, payments made and received, cheques due in the next 7 days, cheques to sign, approvals waiting for the CEO, bank balances, and attendance and expiring employee documents.",
     input: { date: date("Day to summarise (default yesterday)."), company },
+  },
+  // ---------------------------------------------------------------- hr (HR Manager, HR User and CEO only)
+  {
+    name: "hr_headcount",
+    toolset: "hr",
+    method: "erp_ai.api.hr.hr_headcount",
+    title: "Headcount",
+    description:
+      "Active employees grouped by department, designation, branch, nationality, employment type, gender, grade or company, plus who joined and who left in a period (default this month).",
+    input: {
+      company,
+      group_by: z
+        .enum(["department", "designation", "branch", "nationality", "employment_type", "gender", "grade", "company"])
+        .optional(),
+      from_date: date("Joiners/leavers from (default first of this month)."),
+      to_date: date("Joiners/leavers to (default today)."),
+    },
+  },
+  {
+    name: "attendance_summary",
+    toolset: "hr",
+    method: "erp_ai.api.hr.attendance_summary",
+    title: "Attendance",
+    description:
+      "Attendance for a day or period (default today): present, absent, on leave, half day, late entries, and employees with no attendance marked on a working day. For a single day it lists everyone not present or late.",
+    input: {
+      from_date: date("Start date (default today)."),
+      to_date: date("End date (default today)."),
+      company,
+      group_by: z.enum(["status", "date", "department", "employee", "project"]).optional(),
+      department: z.string().optional().describe("Part of a department name."),
+      employee: z.string().optional().describe("Employee ID or name."),
+    },
+  },
+  {
+    name: "leave_summary",
+    toolset: "hr",
+    method: "erp_ai.api.hr.leave_summary",
+    title: "Leave",
+    description:
+      "Who is on approved leave in a period (default today), leave applications waiting for approval, and, for one employee, their leave balance by leave type.",
+    input: {
+      from_date: date("Start date (default today)."),
+      to_date: date("End date (default today)."),
+      company,
+      employee: z.string().optional().describe("Employee ID or name, for one person's leave and balance."),
+    },
+  },
+  {
+    name: "payroll_summary",
+    toolset: "hr",
+    method: "erp_ai.api.hr.payroll_summary",
+    title: "Payroll",
+    description:
+      "Payroll for a month (default the latest month with salary slips): salary slips draft/submitted with gross, deductions and net, totals by department/designation/branch/employee, payroll entries, additional salary by component, overtime, employees without a slip, outstanding employee advances.",
+    input: {
+      month: z
+        .string()
+        .regex(/^\d{4}-\d{2}$/, "Use YYYY-MM")
+        .optional()
+        .describe("Month as YYYY-MM."),
+      from_date: date("Or a start date (slips whose period starts in the range)."),
+      to_date: date("End date."),
+      company,
+      group_by: z.enum(["department", "designation", "branch", "employee", "payroll_entry"]).optional(),
+    },
+  },
+  {
+    name: "hr_document_expiry",
+    toolset: "hr",
+    method: "erp_ai.api.hr.hr_document_expiry",
+    title: "Document expiry",
+    description:
+      "Active employees whose visa, Emirates ID, passport, medical insurance or driving licence has expired or expires within N days (default 60), with counts per document.",
+    input: {
+      within_days: z.number().int().min(0).max(366).optional().describe("Look ahead this many days (default 60)."),
+      document: z.enum(["all", "visa", "emirates_id", "passport", "medical_insurance", "driving_license"]).optional(),
+      company,
+      include_expired: z.boolean().optional().describe("Include documents already expired (default true)."),
+    },
+  },
+  {
+    name: "employee_profile",
+    toolset: "hr",
+    method: "erp_ai.api.hr.employee_profile",
+    title: "Employee profile",
+    description:
+      "One employee: job details, document expiry dates, current salary, leave balance, this month's attendance, last salary slip and outstanding advances.",
+    input: { employee: z.string().describe("Employee ID or name.") },
   },
 ];
 
-export const INSTRUCTIONS = `You are connected to the MRG Group ERP (ERPNext) for two companies: SKADA CONSTRUCTION L.L.C ("SKADA") and M R G INSULATION WORKS L.L.C ("MRG"). Amounts are AED.
+export const INSTRUCTIONS = `You are connected to MRG AI ERP, the MRG Group ERP (ERPNext) for two companies: SKADA CONSTRUCTION L.L.C ("SKADA") and M R G INSULATION WORKS L.L.C ("MRG"). Amounts are AED.
 Every answer comes from the ERP with the signed-in user's own permissions; if a tool is refused, say the user's ERP role does not allow it.
 
 Glossary:
@@ -242,10 +331,11 @@ Glossary:
 - Material consumption = Material Issue stock entries (from DPRs, bulk issue tool, auto-consumed consumables).
 - Labour cost = Daily Roster worker-days x daily rate (salary/30) + overtime (Overtime Slips). DPR labour was only entered Feb-Sep 2026.
 - Approvals run Pending Accounts -> Pending CEO.
+- HR: employees are on SKADA's payroll. Attendance = submitted Attendance records (biometric check-ins feed them). Visa, Emirates ID, passport, medical insurance and driving licence expiry dates are on the Employee record. HR tools are only offered to HR Manager, HR User and CEO; never pass HR details to anyone else.
 
 Guidance:
 - Dates are YYYY-MM-DD; "today" is in whoami. Resolve "yesterday", "this week", "last month" yourself.
-- Prefer the specific tools (dpr_summary, manpower, material_consumption, labour_cost, cheques_due, payables_forecast, pending_approvals, daily_brief). Use find_records / run_report for anything else.
+- Prefer the specific tools (dpr_summary, manpower, material_consumption, labour_cost, cheques_due, payables_forecast, pending_approvals, daily_brief, and for HR: hr_headcount, attendance_summary, leave_summary, payroll_summary, hr_document_expiry, employee_profile). Use find_records / run_report for anything else.
 - If a result says truncated, tell the user the list is partial.
 - Read the notes returned with each result and mention any that affect the answer (e.g. missing data, wrong cheque dates).
 - Show money with thousands separators and 2 decimals. Keep answers short; offer a table, Excel or PDF if the user wants detail.

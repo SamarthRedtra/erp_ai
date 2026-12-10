@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// MRG ERP connector for Claude (MCP over stdio).
+// MRG AI ERP connector for Claude (MCP over stdio).
 // Settings come from environment variables filled in by Claude Desktop / Claude Code:
 //   ERP_BASE_URL, ERP_API_KEY, ERP_API_SECRET   (ERP_SITE_HOST only for local testing)
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -19,7 +19,7 @@ function asError(message) {
 }
 
 export async function buildServer(env = process.env, { fetchImpl, log = (m) => console.error(m) } = {}) {
-  const server = new McpServer({ name: "mrg-erp", version: VERSION }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "mrg-ai-erp", title: "MRG AI ERP", version: VERSION }, { instructions: INSTRUCTIONS });
 
   let client;
   let me;
@@ -50,7 +50,7 @@ export async function buildServer(env = process.env, { fetchImpl, log = (m) => c
       },
       async () =>
         asError(
-          `${setupError}\nFix it in Claude: Settings > Extensions (or Connectors) > MRG ERP > Configure, then restart Claude. ` +
+          `${setupError}\nFix it in Claude: Settings > Extensions (or Connectors) > MRG AI ERP > Configure, then restart Claude. ` +
             "Your API key and secret are under your user in the ERP: Settings > My Settings > API Access > Generate Keys.",
         ),
     );

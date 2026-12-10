@@ -3,8 +3,9 @@
 import frappe
 from frappe.utils import add_days, flt, getdate, today
 
-from erp_ai.api import accounts, approvals, site
+from erp_ai.api import accounts, approvals, hr, site
 from erp_ai.api._base import (
+	can_see_hr,
 	company_filter,
 	doc_url,
 	list_url,
@@ -72,7 +73,7 @@ def _top(groups, field, n=8):
 
 @tool("ceo")
 def daily_brief(date=None, company=None):
-	"""One-call morning summary for a day (default yesterday): site work, labour, materials, money in/out, cheques, approvals, bank."""
+	"""One-call morning summary for a day (default yesterday): site work, labour, materials, money in/out, cheques, approvals, bank, and HR (attendance, expiring documents) for CEO / HR roles."""
 	day = getdate(date or add_days(today(), -1))
 	companies = resolve_companies(company)
 	projects = resolve_projects(None)
@@ -88,7 +89,7 @@ def daily_brief(date=None, company=None):
 	waiting = _section(approvals.pending_approvals_data, companies, ["Pending CEO"], frappe.session.user)
 	bank = _section(accounts.bank_balances_data, companies, day)
 
-	return {
+	out = {
 		"date": str(day),
 		"companies": companies,
 		"site_work": {
@@ -126,3 +127,14 @@ def daily_brief(date=None, company=None):
 		else waiting,
 		"bank": {k: bank.get(k) for k in ("total_by_company", "accounts")} if "error" not in bank else bank,
 	}
+	if can_see_hr():  # HR figures only for HR Manager, HR User and CEO
+		attendance = _section(hr.attendance_data, day, day, companies)
+		expiry = _section(hr.expiry_data, companies, 30, None, True, 0)
+		out["hr"] = {
+			"attendance": {k: attendance.get(k) for k in ("totals", "open_in_erp")}
+			if "error" not in attendance
+			else attendance,
+			"not_marked": (attendance.get("unmarked") or {}).get("count"),
+			"documents_expired_or_due_in_30_days": expiry.get("summary", expiry),
+		}
+	return out

@@ -1,6 +1,6 @@
 ### ERP AI
 
-Read-only ERP endpoints for the MRG ERP connector for Claude.
+Read-only ERP endpoints for the MRG AI ERP connector for Claude.
 
 Staff ask Claude questions about the ERP (DPRs, manpower, material consumption, labour cost, cheques due and to sign,
 payables, bank balances, pending approvals, CEO daily brief). The connector calls the endpoints in `erp_ai/api/` with the
