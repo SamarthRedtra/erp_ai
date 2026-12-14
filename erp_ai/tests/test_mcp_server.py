@@ -74,6 +74,25 @@ class TestMcpServer(UnitTestCase):
 		self.assertFalse(d["inputSchema"]["additionalProperties"])
 		self.assertEqual(d["inputSchema"]["required"], ["doctype", "name"])
 
+	def test_only_ai_employee_controls_are_not_read_only(self):
+		writes = {t["name"] for t in mcp_server.TOOLS if not mcp_server._tool_definition(t)["annotations"]["readOnlyHint"]}
+		self.assertEqual(writes, {"dpr_bot_settings", "ai_employee_run", "ai_employee_resolve"})
+		self.assertEqual({mcp_server.TOOLS_BY_NAME[n]["toolset"] for n in writes}, {"ai_team"})
+
+	def test_ai_team_report_prompt(self):
+		with patch.object(mcp_server, "allowed_toolsets", return_value=["core", "ai_team"]):
+			got = mcp_server._dispatch(
+				{"jsonrpc": "2.0", "id": 10, "method": "prompts/get", "params": {"name": "ai_team_report"}}
+			)
+			self.assertIn("AI team report for today", got["result"]["messages"][0]["content"]["text"])
+
+	def test_dpr_followup_prompt(self):
+		with patch.object(mcp_server, "allowed_toolsets", return_value=["core", "site"]):
+			got = mcp_server._dispatch(
+				{"jsonrpc": "2.0", "id": 9, "method": "prompts/get", "params": {"name": "dpr_followup"}}
+			)
+			self.assertIn("site reports for today", got["result"]["messages"][0]["content"]["text"])
+
 	def test_unknown_method_and_notifications(self):
 		self.assertIsNone(mcp_server._dispatch({"jsonrpc": "2.0", "method": "notifications/initialized"}))
 		out = mcp_server._dispatch({"jsonrpc": "2.0", "id": 7, "method": "nope"})

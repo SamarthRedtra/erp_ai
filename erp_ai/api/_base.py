@@ -40,11 +40,12 @@ TOOLSETS = {
 	"ceo": set(),  # FULL_ACCESS only
 	"hr": {"HR Manager", "HR User", "CEO"},
 	"raven": set(),  # any AI Assistant User, limited to their own Raven project channels
+	"ai_team": set(),  # FULL_ACCESS only: AI employees (DPR Assistant, ...): escalations, activity, controls
 }
 # Toolsets every AI Assistant User gets.
 OPEN_TOOLSETS = {"core", "raven"}
 # Toolsets that need another app on the site.
-TOOLSET_APPS = {"raven": "raven"}
+TOOLSET_APPS = {"raven": "raven", "ai_team": "raven"}
 # Toolsets that full access does NOT unlock on its own: only their listed roles open them.
 # HR data is for HR Manager, HR User and CEO only (not for a System Manager without one of those).
 EXCLUSIVE_TOOLSETS = {"hr"}

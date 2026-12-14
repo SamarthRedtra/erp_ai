@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { ErpClient, frappeErrorMessage, normaliseBaseUrl } from "../server/erp.js";
 import { buildServer } from "../server/index.js";
+import { TOOLS } from "../server/tools.js";
 
 const quiet = () => {};
 function fakeFetch(routes) {
@@ -43,6 +44,21 @@ test("project chat tools and prompts come with the raven toolset", async () => {
   const withRaven = await buildServer(env, { fetchImpl: whoami(["core", "raven"]), log: quiet });
   assert.ok(withRaven.tools.includes("project_issues") && withRaven.tools.includes("project_update"));
   assert.deepEqual(withRaven.prompts, ["project_update", "stuck_projects"]);
+});
+
+test("DPR Assistant: status for site users, AI team tools only with the ai_team toolset", async () => {
+  const whoami = (toolsets) => fakeFetch({ "erp_ai.api.core.whoami": [200, { message: { user: "a@b", roles: [], toolsets } }] });
+  const site = await buildServer(env, { fetchImpl: whoami(["core", "site"]), log: quiet });
+  assert.ok(site.tools.includes("dpr_status") && site.tools.includes("site_daily_reports"));
+  assert.ok(!site.tools.some((t) => t === "dpr_bot_settings" || t.startsWith("ai_employee")));
+  assert.deepEqual(site.prompts, ["dpr_followup"]);
+  const ceo = await buildServer(env, { fetchImpl: whoami(["core", "site", "ai_team"]), log: quiet });
+  for (const name of ["dpr_bot_settings", "ai_employees", "ai_employee_questions", "ai_employee_activity", "ai_employee_run", "ai_employee_resolve"]) {
+    assert.ok(ceo.tools.includes(name), name);
+  }
+  assert.deepEqual(ceo.prompts, ["dpr_followup", "ai_team_report"]);
+  const writes = TOOLS.filter((t) => t.readOnly === false).map((t) => t.name).sort();
+  assert.deepEqual(writes, ["ai_employee_resolve", "ai_employee_run", "dpr_bot_settings"]);
 });
 
 test("bad keys leave only connection_status", async () => {

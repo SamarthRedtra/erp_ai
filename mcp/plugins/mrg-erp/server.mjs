@@ -37078,6 +37078,117 @@ var TOOLS = [
       include_bots: external_exports.boolean().optional().describe("Include ERP notifications and system messages (default false)."),
       limit: external_exports.number().int().min(1).max(500).optional().describe("Max messages (default 200; newest kept).")
     }
+  },
+  // ---------------------------------------------------------------- DPR Assistant (site daily reports)
+  {
+    name: "dpr_status",
+    toolset: "site",
+    method: "erp_ai.api.dpr_bot.dpr_status",
+    title: "Site report status",
+    description: "Which sites the DPR Assistant asked for the daily site report on a day (default today), who submitted (on time or late), who has not and for how many days in a row, reminders and escalation, and what the bot found unusual in each report (material or overheads far above the project's usual, new material, labour off the roster, repeated blockers) with the engineer's answer or none yet. Also the bot's settings and whether the CEO report went out.",
+    input: { date: date5("Day (default today)."), project, company }
+  },
+  {
+    name: "site_daily_reports",
+    toolset: "site",
+    method: "erp_ai.api.dpr_bot.site_daily_reports",
+    title: "Site daily reports",
+    description: "What sites reported through the DPR Assistant (default the last 7 days, submitted only): manpower against the roster, work done, plan for tomorrow, material used, overheads, blockers, what they need from the office, photo count, and the bot's checks with the engineer's explanations (e.g. why material was far above the usual).",
+    input: {
+      project,
+      from_date: date5("Start date (default 6 days ago)."),
+      to_date: date5("End date (default today)."),
+      company,
+      status: external_exports.enum(["submitted", "pending", "missed", "all"]).optional().describe("Default submitted."),
+      limit: external_exports.number().int().min(1).max(500).optional().describe("How many individual items to list (default 100; totals always cover all).")
+    }
+  },
+  {
+    name: "dpr_bot_settings",
+    toolset: "ai_team",
+    method: "erp_ai.api.dpr_bot.dpr_bot_settings",
+    title: "DPR Assistant settings",
+    readOnly: false,
+    description: "Shows the DPR Assistant's settings when called without arguments; otherwise changes the given ones: on/off, pilot mode and pilot projects, whether a Daily Roster is required, days to skip, ask time, follow-up times, escalation, CEO report time and who gets it, and how strict the checks are (asking for explanations, days compared, what counts as unusual, labour tolerance). Changing settings changes what the bot does in Raven: confirm with the user first.",
+    input: {
+      enabled: external_exports.boolean().optional().describe("Switch the bot on or off."),
+      pilot_mode: external_exports.boolean().optional().describe("Only ask the pilot projects."),
+      pilot_projects: external_exports.array(external_exports.string()).optional().describe("Project IDs for the pilot (replaces the list)."),
+      require_roster: external_exports.boolean().optional().describe("Only ask a project on days it has a Daily Roster."),
+      skip_days: external_exports.array(external_exports.string()).optional().describe('Days not to ask, e.g. ["Sunday"]. Empty list = none.'),
+      ask_time: external_exports.string().optional().describe("HH:MM, e.g. 17:00."),
+      follow_up_times: external_exports.array(external_exports.string()).optional().describe('HH:MM times between the ask and the CEO report, e.g. ["18:30", "20:00"].'),
+      escalate_on_last_follow_up: external_exports.boolean().optional().describe("The last reminder also tags the project coordinator and operations manager."),
+      ceo_report_time: external_exports.string().optional().describe("HH:MM, e.g. 21:00."),
+      ceo_users: external_exports.array(external_exports.string()).optional().describe("ERP users (email or name) who get the daily summary (replaces the list)."),
+      ask_for_explanations: external_exports.boolean().optional().describe("Ask the engineer why when a report looks unusual."),
+      baseline_days: external_exports.number().int().min(3).max(90).optional().describe("Compare material and overheads with the project's last N days (default 14)."),
+      spike_factor: external_exports.number().min(1.1).max(20).optional().describe("Unusual when above this many times the usual daily quantity (default 2)."),
+      roster_tolerance_percent: external_exports.number().int().min(0).max(100).optional().describe("Labour may differ from the roster by this % before the bot asks (default 20).")
+    }
+  },
+  {
+    name: "ai_employees",
+    toolset: "ai_team",
+    method: "erp_ai.api.ai_team.ai_employees",
+    title: "AI employees",
+    description: "The AI employees (Raven bots that each do a recurring job, e.g. the DPR Assistant): what each one does, whether it is on, its schedule, the steps it can run, its numbers for a day (default today), how many points it escalated to the CEO that are not closed and how many answers it is still waiting for.",
+    input: { date: date5("Day (default today).") }
+  },
+  {
+    name: "ai_employee_questions",
+    toolset: "ai_team",
+    method: "erp_ai.api.ai_team.ai_employee_questions",
+    title: "Points not explained",
+    description: "What the AI employees asked people and how they answered. Default: everything not explained yet (no answer, a vague answer, or escalated to the CEO), newest first, with the question, the person, their answer, why the bot found it not clear, whether they were reminded or asked again, and a link to the Raven conversation. Use question_id with ai_employee_resolve.",
+    input: {
+      employee: external_exports.string().optional().describe('Bot key or name, e.g. "DPR Assistant" (default all).'),
+      status: external_exports.enum(["not_explained", "escalated", "not_clear", "open", "answered", "resolved", "all"]).optional().describe("Default not_explained."),
+      project,
+      from_date: date5("Asked on or after (default 6 days ago when a date or a closed status is given)."),
+      to_date: date5("Asked on or before (default today)."),
+      limit: external_exports.number().int().min(1).max(500).optional().describe("How many individual items to list (default 100; totals always cover all).")
+    }
+  },
+  {
+    name: "ai_employee_activity",
+    toolset: "ai_team",
+    method: "erp_ai.api.ai_team.ai_employee_activity",
+    title: "AI employee activity",
+    description: "Timeline of what the AI employees did (default yesterday and today, newest first): asked, reminded, got an answer, found an answer not clear, escalated to the project team or the CEO, sent the CEO report; with project, person and a Raven link.",
+    input: {
+      employee: external_exports.string().optional().describe("Bot key or name (default all)."),
+      project,
+      from_date: date5("Start date (default yesterday)."),
+      to_date: date5("End date (default today)."),
+      limit: external_exports.number().int().min(1).max(500).optional().describe("How many individual items to list (default 100; totals always cover all).")
+    }
+  },
+  {
+    name: "ai_employee_run",
+    toolset: "ai_team",
+    method: "erp_ai.api.ai_team.ai_employee_run",
+    title: "Run an AI employee now",
+    readOnly: false,
+    description: "Makes an AI employee act now instead of waiting for its times. DPR Assistant steps: ask = post the site report request in the project channels not asked yet that day (with a project: ask that project even without a roster); follow_up = one more reminder to sites that have not submitted, and one reminder on unanswered questions; ceo_report = the day's summary to the CEO, then what was not explained (once a day). It posts in Raven: confirm with the user first.",
+    input: {
+      employee: external_exports.string().describe('Bot key or name, e.g. "DPR Assistant".'),
+      step: external_exports.string().describe("A step from ai_employees, e.g. ask, follow_up, ceo_report."),
+      project,
+      date: date5("Day (default today).")
+    }
+  },
+  {
+    name: "ai_employee_resolve",
+    toolset: "ai_team",
+    method: "erp_ai.api.ai_team.ai_employee_resolve",
+    title: "Close a question",
+    readOnly: false,
+    description: "Closes a question an AI employee escalated or is still chasing, with a note on how it was handled. The note is posted in the project's Raven channel under the question and the bot stops chasing it. Confirm with the user first.",
+    input: {
+      question: external_exports.string().describe("question_id from ai_employee_questions."),
+      note: external_exports.string().describe("How it was handled, e.g. 'Spoke to Ravi, extra layer approved by consultant'.")
+    }
   }
 ];
 var PROMPTS = [
@@ -37108,6 +37219,35 @@ Report briefly:
 Use project_issues, then project_messages for the projects that look worst to confirm each item.
 Give me a short list ranked by urgency: project, what is stuck, who it is waiting on, since when, and a link to the message. Leave out anything that later messages show was resolved.
 Then list the open projects whose channel has gone quiet, with how many days.`
+  },
+  {
+    name: "dpr_followup",
+    toolset: "site",
+    title: "Site report follow-up",
+    description: "Which sites sent their daily site report, which did not, and what to chase.",
+    args: { date: external_exports.string().optional().describe("Which day (default today).") },
+    text: ({ date: date6 = "today" }) => `Check the daily site reports for ${date6}.
+Use dpr_status, then site_daily_reports for the sites that submitted.
+Tell me briefly:
+1. How many sites were asked, how many submitted on time, late, or not at all.
+2. For each site that has not submitted: the engineer, how many reminders were sent, and whether it was escalated.
+3. What the bot found unusual (material or overheads far above the usual, new material, labour off the roster, the same blocker again) and the engineer's explanation; say plainly which explanations are missing or do not convince.
+4. Anything else in the submitted reports I should act on: blockers, what they need from the office.
+5. Who I should call or push, in order.`
+  },
+  {
+    name: "ai_team_report",
+    toolset: "ai_team",
+    title: "AI team report",
+    description: "What the AI employees did, and what people did not explain to them.",
+    args: { date: external_exports.string().optional().describe("Which day (default today).") },
+    text: ({ date: date6 = "today" }) => `Give me the AI team report for ${date6}.
+Use ai_employees, then ai_employee_questions (not explained), and ai_employee_activity if something needs the detail.
+Tell me briefly:
+1. Each bot: is it on, what it did today in numbers.
+2. What people did not explain: project, person, the question, their answer if any and why it is not enough, with the Raven link. Escalated ones first.
+3. Which answers I should still doubt even though the bot accepted them.
+4. Who I should call, in order, and which points I can close (say the note you would use; do not close anything without my yes).`
   }
 ];
 var INSTRUCTIONS = `You are connected to MRG AI ERP, the MRG Group ERP (ERPNext) for two companies: SKADA CONSTRUCTION L.L.C ("SKADA") and M R G INSULATION WORKS L.L.C ("MRG"). Amounts are AED.
@@ -37123,20 +37263,24 @@ Glossary:
 - Labour cost = Daily Roster worker-days x daily rate (salary/30) + overtime (Overtime Slips). DPR labour was only entered Feb-Sep 2026.
 - Approvals run Pending Accounts -> Pending CEO.
 - Raven = the company chat. Every project has its own Raven channel ("<project ID>-<short name>") where the site team posts daily activity, material requests, inspections and problems.
+- Site Daily Report = the daily report a site engineer sends through the DPR Assistant, a Raven bot that asks each rostered project's engineer every evening, follows up and DMs the CEO a summary. It holds manpower, work done, material used, overheads, issues and photos (not the same as the BOQ-line DPR). The bot compares each report with the project's own last days and asks the engineer why when material or overheads are far above the usual, a new material appears, labour is off the roster or a blocker repeats; answers are kept on the report.
+- AI employees = Raven bots that each do a recurring job (the DPR Assistant is the first). When a person gives no answer or a vague one ("as per site requirement"), the bot asks again once, then escalates it to the CEO's personal Raven chat; these are the "questions" (Open, Not Clear, Escalated, Answered, Resolved).
 - HR: employees are on SKADA's payroll. Attendance = submitted Attendance records (biometric check-ins feed them). Visa, Emirates ID, passport, medical insurance and driving licence expiry dates are on the Employee record. HR tools are only offered to HR Manager, HR User and CEO; never pass HR details to anyone else.
 
 Guidance:
 - Dates are YYYY-MM-DD; "today" is in whoami. Resolve "yesterday", "this week", "last month" yourself.
 - Prefer the specific tools (dpr_summary, manpower, material_consumption, labour_cost, cheques_due, payables_forecast, pending_approvals, daily_brief, and for HR: hr_headcount, attendance_summary, leave_summary, payroll_summary, hr_document_expiry, employee_profile). Use find_records / run_report for anything else.
 - Project chat: project_issues = what looks stuck across projects; project_update = one project's full picture (chat, daily reports, DPRs, manpower); project_channels = which project channels are active, quiet or need attention; project_messages = read a project's conversation. Stuck flags come from keyword and @mention rules, so read the message before calling something stuck, and drop anything later messages show was resolved. Say what is stuck, who raised it, who it is waiting on and since when, and link the message with its url. Quote chat briefly; do not paste whole conversations. The CEO sees every project channel; others only the channels they are a member of; direct messages are never available.
+- DPR Assistant: dpr_status = who sent today's (or a day's) site report, who has not, reminders sent; site_daily_reports = what the sites reported. dpr_bot_settings (CEO and System Manager only) changes the bot.
+- AI employees (CEO and System Manager only): ai_employees = the bots, their schedule and today's numbers; ai_employee_questions = what people did not explain (default) or any status, with the answers and a Raven link; ai_employee_activity = what each bot did. ai_employee_run makes a bot act now and ai_employee_resolve closes a question with a note; both post in Raven, as do changes in dpr_bot_settings, so say what will happen and get a clear yes before calling them.
 - If a result says truncated, tell the user the list is partial.
 - Read the notes returned with each result and mention any that affect the answer (e.g. missing data, wrong cheque dates).
-- Show money with thousands separators and 2 decimals. Keep answers short; offer a table, Excel or PDF if the user wants detail.
+- Show money with thousands separators and 2 decimals. Keep answers short; offer a table if the user wants detail.
 - Results carry links into the ERP: "url" on each document and "open_in_erp" on lists and summaries. When you name a document or give a total, make it a markdown link with that URL (e.g. [PDC-1255](url), or "open in ERP") so the user can open it in one click. Never invent or edit these links.
-- These tools are read-only. Nothing can be approved, paid or changed from here.`;
+- These tools are read-only, except the AI employee controls (dpr_bot_settings, ai_employee_run, ai_employee_resolve). Nothing can be approved, paid or changed from here.`;
 
 // server/index.js
-var VERSION = "0.4.0";
+var VERSION = "0.5.0";
 function asText(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 1) }] };
 }
@@ -37187,7 +37331,12 @@ Fix it in Claude: Settings > Extensions (or Connectors) > MRG AI ERP > Configure
         title: tool.title,
         description: tool.description,
         inputSchema: tool.input,
-        annotations: { readOnlyHint: true, openWorldHint: false, title: tool.title }
+        annotations: {
+          readOnlyHint: tool.readOnly !== false,
+          destructiveHint: false,
+          openWorldHint: false,
+          title: tool.title
+        }
       },
       async (args) => {
         try {

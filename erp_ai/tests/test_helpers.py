@@ -50,6 +50,21 @@ class TestHelpers(UnitTestCase):
 			)
 			self.assertEqual(set(_base.allowed_toolsets({"AI Assistant User", "CEO"})), set(_base.TOOLSETS))
 
+	def test_ai_team_is_for_full_access_only(self):
+		with (
+			patch.object(frappe, "session", frappe._dict(user="x@test.local")),
+			patch.object(frappe, "get_installed_apps", return_value=["frappe", "raven"]),
+		):
+			for roles in ({"Projects Manager"}, {"Site Engineer"}, {"HR Manager"}, {"Accounts Manager"}):
+				self.assertNotIn("ai_team", _base.allowed_toolsets({"AI Assistant User", *roles}), roles)
+			self.assertIn("ai_team", _base.allowed_toolsets({"AI Assistant User", "CEO"}))
+			self.assertIn("ai_team", _base.allowed_toolsets({"AI Assistant User", "System Manager"}))
+		with (
+			patch.object(frappe, "session", frappe._dict(user="x@test.local")),
+			patch.object(frappe, "get_installed_apps", return_value=["frappe"]),
+		):
+			self.assertNotIn("ai_team", _base.allowed_toolsets({"AI Assistant User", "CEO"}))
+
 	def test_raven_tools_need_the_raven_app(self):
 		with (
 			patch.object(frappe, "session", frappe._dict(user="x@test.local")),

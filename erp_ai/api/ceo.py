@@ -25,6 +25,47 @@ def _section(fn, *args, **kwargs):
 		return {"error": str(e)[:300]}
 
 
+def _site_reports(day, companies, projects):
+	"""DPR Assistant status for the day: who sent the site report and who did not."""
+	from construction_management.dpr_bot.engine import status_data
+
+	filters = {"company": ["in", companies or [""]]}
+	if projects is not None:
+		filters["name"] = ["in", projects or [""]]
+	data = status_data(day, frappe.get_all("Project", filters=filters, pluck="name"))
+	return {
+		"summary": data["summary"],
+		"not_submitted": [
+			{k: p[k] for k in ("project", "label", "engineers", "follow_ups_sent", "escalated")}
+			for p in data["projects"]
+			if p["status"] != "Submitted"
+		],
+		"note": "Use dpr_status and site_daily_reports for detail.",
+	}
+
+
+def _ai_team():
+	"""What the AI employees could not get explained: escalated and still-unclear points."""
+	from construction_management.ai_employees import questions
+
+	rows = frappe.get_all(
+		questions.DOCTYPE,
+		filters={"status": ["in", ["Escalated", "Not Clear", "Open"]]},
+		fields=["*"],
+		order_by="asked_at desc",
+	)
+	escalated = [r for r in rows if r.status == "Escalated"]
+	return {
+		"escalated_not_closed": len(escalated),
+		"waiting_for_answers": len(rows) - len(escalated),
+		"escalated": [
+			{k: v for k, v in questions.as_row(r).items() if k in ("question_id", "employee", "project", "question", "answer", "why_not_clear", "raven_url")}
+			for r in escalated[:5]
+		],
+		"note": "Use ai_employee_questions for all of them and ai_employee_resolve to close one.",
+	}
+
+
 def _payments(companies, day):
 	rows = frappe.get_all(
 		"Payment Entry",
@@ -143,6 +184,14 @@ def daily_brief(date=None, company=None):
 			if "error" not in chat
 			else chat
 		)
+	if frappe.db.exists("DocType", "Site Daily Report"):
+		reports = _section(_site_reports, day, companies, projects)
+		if "error" in reports or reports["summary"]["asked"]:
+			out["site_daily_reports"] = reports
+	if "ai_team" in allowed_toolsets() and frappe.db.exists("DocType", "AI Employee Question"):
+		team = _section(_ai_team)
+		if "error" in team or team["escalated_not_closed"] or team["waiting_for_answers"]:
+			out["ai_employees"] = team
 	if can_see_hr():  # HR figures only for HR Manager, HR User and CEO
 		attendance = _section(hr.attendance_data, day, day, companies)
 		expiry = _section(hr.expiry_data, companies, 30, None, True, 0)

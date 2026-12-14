@@ -1,6 +1,6 @@
 # MRG AI ERP connector for Claude
 
-Lets staff ask Claude about the ERP ("how many DPRs did we make yesterday?", "which cheques do I need to sign?", "payables till March"). Each person connects as **themselves** (ERP sign-in on claude.ai, or their own API key in Claude Desktop/Code), so Claude only sees what that person can see in the ERP. Everything is read-only.
+Lets staff ask Claude about the ERP ("how many DPRs did we make yesterday?", "which cheques do I need to sign?", "payables till March"). Each person connects as **themselves** (ERP sign-in on claude.ai, or their own API key in Claude Desktop/Code), so Claude only sees what that person can see in the ERP. Everything is read-only, except the DPR Assistant controls, which only the CEO and System Managers get.
 
 There are two ways to connect, with the same tools and the same permission checks:
 
@@ -160,6 +160,18 @@ Quick check of the claude.ai endpoint (no login needed): `curl -si -X POST https
 | `project_update` | project chat | one project: status and dates, chat activity, daily activity reports, what is stuck and who it waits on, latest messages, DPRs and manpower |
 | `project_channels` | project chat | project channels with activity, days quiet, flagged and unanswered items |
 | `project_messages` | project chat | read one project's conversation (with thread replies) for a period; filter by text or sender |
+| `dpr_status` | site | DPR Assistant: which sites were asked for the daily site report, who submitted (on time / late), who has not (and how many days in a row), reminders and escalation, what looked unusual and the engineer's answer |
+| `site_daily_reports` | site | what the sites reported: manpower vs roster, work done, material used, overheads, blockers, needs from office, the bot's checks with explanations |
+| `dpr_bot_settings` | AI team (CEO, System Manager) | **changes** the DPR Assistant: on/off, pilot projects, roster rule, skip days, ask / follow-up / CEO report times, who gets the report, how strict the checks are |
+| `ai_employees` | AI team (CEO, System Manager) | the AI employees (Raven bots with a job): on/off, schedule, steps, today's numbers, open escalations |
+| `ai_employee_questions` | AI team (CEO, System Manager) | what people did not explain to the bots (no answer, vague answer, escalated), or any status, with the answers and a Raven link |
+| `ai_employee_activity` | AI team (CEO, System Manager) | timeline of what each bot did: asked, reminded, answer received or not clear, escalated, reported |
+| `ai_employee_run` | AI team (CEO, System Manager) | **acts now**: run one step of a bot, e.g. DPR Assistant ask / follow_up / ceo_report (posts in Raven) |
+| `ai_employee_resolve` | AI team (CEO, System Manager) | **closes** a question with a note (posted in the project channel; the bot stops chasing it) |
+
+**What the DPR Assistant checks.** Rules, not AI, against the project's own last 14 days (ERP material issues and earlier site reports): a material more than 2x its usual daily quantity, a material not used on the project before, overheads more than 2x the usual, labour more than 20% off the Daily Roster, work done copied from the last report, workers but no material, material used on site but not issued in the ERP, and the same blocker or office request on 3 reports in a row. For the first four the bot asks the engineer why in Raven; the answer (a reply to the bot, or in the form) is kept on the report and shown to the CEO. Thresholds are in DPR Bot Settings.
+
+**When the answer is not good enough.** Every question is an **AI Employee Question**. An empty or vague answer ("ok", "as per site requirement", "required for work", one word, or the question repeated) is marked Not Clear and the bot asks once more for the specific reason. Open questions get one reminder at the next follow-up time. Whatever is still not explained at the CEO report time (questions asked at least an hour before) goes to the CEO's personal Raven chat with the bot, right after the daily summary, with the answer given, why it is not enough and a link to the conversation; the site is told it went to management. If the engineer explains later, the CEO gets a "now explained" message. The CEO closes a point from Claude (`ai_employee_resolve`) or in the ERP. Every step is in **AI Employee Activity** (kept 180 days).
 
 **How "stuck" is found.** Simple rules, not AI: a message is flagged when it has problem, chase or urgency words (waiting, still, pending, not received, where is, urgent, asap, stuck, hold, rejected, issue, leak, delay, ...) together with an @mention, a question or a second such word. An @mentioned person counts as "waiting on" until they write in that channel or its threads. Daily activity posts are not flagged. Claude reads the flagged messages and leaves out what was resolved later.
 
@@ -169,14 +181,16 @@ Quick check of the claude.ai endpoint (no login needed): `curl -si -X POST https
 |---|---|
 | **Project update** (`project_update`, asks for a project) | where the project stands, what is stuck and who it waits on, problems raised, what to push |
 | **What is stuck** (`stuck_projects`) | scans all open projects, ranks stuck items by urgency, lists quiet projects |
+| **Site report follow-up** (`dpr_followup`) | who sent the daily site report, who did not, what to act on and whom to push |
+| **AI team report** (`ai_team_report`, CEO) | what each bot did, what people did not explain, which answers to doubt, whom to call |
 
 In claude.ai and Claude Desktop they are in the **+** menu under the connector; in Claude Code they are slash commands (`/mcp__mrg-erp__project_update`). Users can also just ask, e.g. "what is stuck on 1188?".
 
 ## 6. Security notes
 - Project chat: Claude reads Raven messages only through these tools, with the rules in section 2. The text of the messages Claude reads goes to Anthropic like any other tool result.
-- Read-only: no tool creates, changes or deletes anything. (The "Mark as Signed" button on a cheque is in the ERP, not in Claude.)
+- Read-only, with one exception: `dpr_bot_settings`, `ai_employee_run` and `ai_employee_resolve` change a bot's settings, make it post in project channels and DM the CEO, or close a question. They are only offered to CEO and System Manager, are marked as not read-only so Claude asks before calling them, and are logged like every call. No tool creates, changes or deletes ERP transactions. (The "Mark as Signed" button on a cheque is in the ERP, not in Claude.)
 - Every call is logged in **MCP Request Log** (user, tool, arguments, rows, time); kept 180 days.
 - Never share API keys. Each person uses their own; regenerate keys if a laptop is lost.
-- claude.ai sign-ins are standard ERP OAuth tokens held by Anthropic for that person. Frappe gives them the scope "all", so the token could call the ERP API as that person, just like their browser session can. Claude itself only gets the read-only tools above. Every claude.ai connection creates an **OAuth Client** named "Claude" in the ERP; tokens can be revoked in **OAuth Bearer Token**.
+- claude.ai sign-ins are standard ERP OAuth tokens held by Anthropic for that person. Frappe gives them the scope "all", so the token could call the ERP API as that person, just like their browser session can. Claude itself only gets the tools above. Every claude.ai connection creates an **OAuth Client** named "Claude" in the ERP; tokens can be revoked in **OAuth Bearer Token**.
 - Frappe advertises HTTP Basic client authentication on its token endpoint, but on its own it rejects Basic as a wrong API key. `erp_ai/oauth_compat.py` (a `before_request` hook) fixes that only for the OAuth token and revoke endpoints, and only for a real OAuth Client ID and secret.
 - User, OAuth, email, file and log records are never exposed; salary records only to HR Manager, Accounts Manager and CEO.

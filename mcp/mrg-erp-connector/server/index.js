@@ -8,7 +8,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { ErpClient, ErpError } from "./erp.js";
 import { INSTRUCTIONS, PROMPTS, TOOLS } from "./tools.js";
 
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 
 function asText(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 1) }] };
@@ -67,7 +67,12 @@ export async function buildServer(env = process.env, { fetchImpl, log = (m) => c
         title: tool.title,
         description: tool.description,
         inputSchema: tool.input,
-        annotations: { readOnlyHint: true, openWorldHint: false, title: tool.title },
+        annotations: {
+          readOnlyHint: tool.readOnly !== false,
+          destructiveHint: false,
+          openWorldHint: false,
+          title: tool.title,
+        },
       },
       async (args) => {
         try {
