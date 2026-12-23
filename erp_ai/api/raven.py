@@ -1,10 +1,14 @@
-"""Project conversations from Raven, the company chat: every project has its own Raven channel.
+"""Conversations from Raven, the company chat: project channels and the other groups.
+
+Every project has its own Raven channel; people also create groups that belong to no project.
 
 Who sees what:
 
 * the CEO sees every project channel;
 * everyone else sees only the project channels they are a member of in Raven, as in Raven itself;
-* direct messages, and channels not linked to a project, are never read.
+* other groups follow Raven's own rule for everyone, the CEO included: private groups only for
+  their members, public and open groups for the members of the workspace;
+* direct messages are never read.
 
 What looks stuck is found with simple rules: problem and chase words, @mentions the person has
 not answered, the same person asking again, and project channels that went quiet. The rules only
@@ -138,6 +142,43 @@ def _one_channel(project):
 			)
 		)
 	return channels[0]
+
+
+def _groups():
+	"""Raven groups not linked to a project that the user can open in Raven itself."""
+	from raven.permissions import channel_has_permission
+
+	groups = frappe.get_all(
+		"Raven Channel",
+		filters={"is_direct_message": 0, "is_self_message": 0, "is_thread": 0, "is_archived": 0},
+		fields=["name", "channel_name", "workspace", "type", "linked_doctype", "channel_description"],
+		order_by="channel_name asc",
+	)
+	return [
+		g
+		for g in groups
+		if g.linked_doctype != "Project"
+		and channel_has_permission(
+			frappe.get_cached_doc("Raven Channel", g.name), frappe.session.user, "read"
+		)
+	]
+
+
+def _one_group(group):
+	needle = (group or "").strip().lstrip("#").lower()
+	groups = _groups() if needle else []
+	found = [g for g in groups if needle in (g.name.lower(), g.channel_name.lower())] or [
+		g for g in groups if needle in g.channel_name.lower()
+	]
+	if not found:
+		frappe.throw(_("No Raven group matching '{0}' that you can read.").format(group))
+	if len(found) > 1:
+		frappe.throw(
+			_("'{0}' matches several groups: {1}. Use the group ID.").format(
+				group, "; ".join(f"{g.channel_name} ({g.name})" for g in found[:10])
+			)
+		)
+	return found[0]
 
 
 # ---------------------------------------------------------------- messages
@@ -537,6 +578,69 @@ def project_messages(
 ):
 	"""Read one project's Raven channel (with thread replies) for a period, default the last 3 days."""
 	channel = _one_channel(project)
+	return {
+		"project": channel.label,
+		**_conversation(channel, from_date, to_date, search, sender, include_bots, limit),
+	}
+
+
+@tool("raven")
+def group_channels(search=None, days=7, limit=100):
+	"""Raven groups not linked to a project that the user can read, with activity over the last N days."""
+	days, since, now = _window(days, 7)
+	groups = _groups()
+	if search:
+		groups = [g for g in groups if search.strip().lower() in g.channel_name.lower()]
+	human = defaultdict(list)
+	for m in _load(groups, since, now):
+		if m.human:
+			human[m.channel.name].append(m)
+	last = _last_human_messages(groups)
+	names = _full_names({owner for _t, owner in last.values()})
+	rows = []
+	for g in groups:
+		at, owner = last.get(g.name) or (None, None)
+		rows.append(
+			{
+				"group": g.channel_name,
+				"group_id": g.name,
+				"type": g.type,
+				"description": g.channel_description,
+				"messages": len(human[g.name]),
+				"people": len({m.owner for m in human[g.name]}),
+				"days_quiet": _days_quiet(last.get(g.name), now),
+				"last_message": {"at": str(at)[:16], "from": names.get(owner, owner)} if at else None,
+				"channel_url": raven_url(g.workspace, g.name),
+			}
+		)
+	rows.sort(key=lambda r: -r["messages"])
+	limit = min(cint(limit) or 100, 500)
+	return {
+		"from": str(since)[:16],
+		"to": str(now)[:16],
+		"groups_total": len(rows),
+		"groups": rows[:limit],
+		"truncated": len(rows) > limit,
+		"notes": [
+			"Private groups are listed only for their members, the CEO included. Project channels are in project_channels. Archived groups and direct messages are left out."
+		],
+	}
+
+
+@tool("raven")
+def group_messages(
+	group, from_date=None, to_date=None, search=None, sender=None, include_bots=False, limit=200
+):
+	"""Read one Raven group that is not linked to a project, for a period, default the last 3 days."""
+	channel = _one_group(group)
+	return {
+		"group": channel.channel_name,
+		"group_id": channel.name,
+		**_conversation(channel, from_date, to_date, search, sender, include_bots, limit),
+	}
+
+
+def _conversation(channel, from_date, to_date, search, sender, include_bots, limit):
 	from_d, to_d = date_range(from_date, to_date, default_days=2)
 	messages = _load([channel], f"{from_d} 00:00:00", f"{to_d} 23:59:59.999999")
 	if not cint(include_bots):
@@ -548,7 +652,6 @@ def project_messages(
 		messages = [m for m in messages if needle in m.sender.lower() or needle in m.owner.lower()]
 	limit = min(cint(limit) or 200, 500)
 	return {
-		"project": channel.label,
 		"channel_url": raven_url(channel.workspace, channel.name),
 		"from_date": str(from_d),
 		"to_date": str(to_d),

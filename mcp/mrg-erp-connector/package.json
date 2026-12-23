@@ -1,6 +1,6 @@
 {
   "name": "mrg-erp-connector",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Ask Claude about the MRG / SKADA ERP (DPRs, manpower, materials, labour cost, cheques, payables, approvals) with your own ERP permissions.",
   "type": "module",
   "main": "server/main.js",

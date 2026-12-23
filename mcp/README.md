@@ -50,7 +50,7 @@ The site must be reachable over https from the internet, because claude.ai conne
 
    | Their ERP roles | What Claude can answer |
    |---|---|
-   | any | search records, open a record, run the reports they already have, cheques they must sign, and the **project chat** of the Raven project channels they are a member of |
+   | any | search records, open a record, run the reports they already have, cheques they must sign, and the **chat** of the Raven project channels they are a member of and the other Raven groups they can open |
    | Site Engineer, Projects User, Project Manager, QS | DPRs, manpower, missing DPRs, material consumption |
    | Project Manager / Projects Manager, Accounts Manager, HR Manager | labour cost (per employee only for HR Manager, Accounts Manager, CEO) |
    | Purchase / Stock / Accounts | pending approvals |
@@ -61,7 +61,7 @@ The site must be reachable over https from the internet, because claude.ai conne
 
    **HR data is only for HR Manager, HR User and CEO.** Other users get no HR tools, and the general tools refuse HR documents (Employee, Attendance, Leave, Salary Slip, Payroll and the rest of the HR and Payroll modules) and HR reports, even if their ERP roles could open them.
 
-   **Project chat (Raven)**: everyone reads only the project channels they are a member of in Raven, like in Raven itself; only the CEO role reads every project channel. Direct messages and channels not linked to a project are never read by Claude.
+   **Project chat (Raven)**: everyone reads only the project channels they are a member of in Raven, like in Raven itself; only the CEO role reads every project channel. **Other groups** (not linked to a project) follow Raven's own rule for everyone, the CEO included: private groups only for their members, public and open groups for the members of the workspace. Direct messages are never read by Claude.
 
    Companies and projects are limited by their **User Permissions** (Company, Project) and **Project Tab Access**.
 2. **claude.ai users need nothing else**: they sign in with their normal ERP login.
@@ -160,6 +160,8 @@ Quick check of the claude.ai endpoint (no login needed): `curl -si -X POST https
 | `project_update` | project chat | one project: status and dates, chat activity, daily activity reports, what is stuck and who it waits on, latest messages, DPRs and manpower |
 | `project_channels` | project chat | project channels with activity, days quiet, flagged and unanswered items |
 | `project_messages` | project chat | read one project's conversation (with thread replies) for a period; filter by text or sender |
+| `group_channels` | project chat | Raven groups not linked to a project that the user can open, with activity and days quiet |
+| `group_messages` | project chat | read one such group's conversation (with thread replies) for a period; filter by text or sender |
 | `dpr_status` | site | DPR Assistant: which sites were asked for the daily site report, who submitted (on time / late), who has not (and how many days in a row), reminders and escalation, what looked unusual and the engineer's answer |
 | `site_daily_reports` | site | what the sites reported: manpower vs roster, work done, material used, overheads, blockers, needs from office, the bot's checks with explanations |
 | `dpr_bot_settings` | AI team (CEO, System Manager) | **changes** the DPR Assistant: on/off, pilot projects, roster rule, skip days, ask / follow-up / CEO report times, who gets the report, how strict the checks are |

@@ -8,7 +8,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { ErpClient, ErpError } from "./erp.js";
 import { INSTRUCTIONS, PROMPTS, TOOLS } from "./tools.js";
 
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 
 function asText(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 1) }] };

@@ -37023,7 +37023,7 @@ var TOOLS = [
     description: "One employee: job details, document expiry dates, current salary, leave balance, this month's attendance, last salary slip and outstanding advances.",
     input: { employee: external_exports.string().describe("Employee ID or name.") }
   },
-  // ---------------------------------------------------------------- raven (project chat; CEO sees every project channel, others only their own)
+  // ---------------------------------------------------------------- raven (CEO sees every project channel, others only their own; other groups as in Raven itself)
   {
     name: "project_issues",
     toolset: "raven",
@@ -37071,6 +37071,34 @@ var TOOLS = [
     description: "Messages of one project's Raven channel, including thread replies, for a period (default the last 3 days), oldest first, with sender, mentions, replies, files, linked ERP documents and a link to each message. Filter by text or sender.",
     input: {
       project: external_exports.string().describe('Project ID (e.g. "1160", "SKD-46"), project number, or part of the project name.'),
+      from_date: date5("Start date (default 2 days ago)."),
+      to_date: date5("End date (default today)."),
+      search: external_exports.string().optional().describe("Only messages containing this text."),
+      sender: external_exports.string().optional().describe("Part of the sender's name or email."),
+      include_bots: external_exports.boolean().optional().describe("Include ERP notifications and system messages (default false)."),
+      limit: external_exports.number().int().min(1).max(500).optional().describe("Max messages (default 200; newest kept).")
+    }
+  },
+  {
+    name: "group_channels",
+    toolset: "raven",
+    method: "erp_ai.api.raven.group_channels",
+    title: "Other Raven groups",
+    description: "Raven groups that are not linked to a project (e.g. office, accounts or team groups) and that the user can open in Raven, with activity over the last N days (default 7): messages, people, days since anyone wrote, last message, link. Use it to find a group before reading it with group_messages.",
+    input: {
+      search: external_exports.string().optional().describe("Part of the group name."),
+      days: external_exports.number().int().min(1).max(90).optional().describe("Look back this many days (default 7)."),
+      limit: external_exports.number().int().min(1).max(500).optional().describe("Max groups (default 100).")
+    }
+  },
+  {
+    name: "group_messages",
+    toolset: "raven",
+    method: "erp_ai.api.raven.group_messages",
+    title: "Read group chat",
+    description: "Messages of one Raven group that is not linked to a project, including thread replies, for a period (default the last 3 days), oldest first, with sender, mentions, replies, files, linked ERP documents and a link to each message. Filter by text or sender.",
+    input: {
+      group: external_exports.string().describe("Group name, part of it, or group_id from group_channels."),
       from_date: date5("Start date (default 2 days ago)."),
       to_date: date5("End date (default today)."),
       search: external_exports.string().optional().describe("Only messages containing this text."),
@@ -37262,7 +37290,7 @@ Glossary:
 - Material consumption = Material Issue stock entries (from DPRs, bulk issue tool, auto-consumed consumables).
 - Labour cost = Daily Roster worker-days x daily rate (salary/30) + overtime (Overtime Slips). DPR labour was only entered Feb-Sep 2026.
 - Approvals run Pending Accounts -> Pending CEO.
-- Raven = the company chat. Every project has its own Raven channel ("<project ID>-<short name>") where the site team posts daily activity, material requests, inspections and problems.
+- Raven = the company chat. Every project has its own Raven channel ("<project ID>-<short name>") where the site team posts daily activity, material requests, inspections and problems. People also create other groups that belong to no project.
 - Site Daily Report = the daily report a site engineer sends through the DPR Assistant, a Raven bot that asks each rostered project's engineer every evening, follows up and DMs the CEO a summary. It holds manpower, work done, material used, overheads, issues and photos (not the same as the BOQ-line DPR). The bot compares each report with the project's own last days and asks the engineer why when material or overheads are far above the usual, a new material appears, labour is off the roster or a blocker repeats; answers are kept on the report.
 - AI employees = Raven bots that each do a recurring job (the DPR Assistant is the first). When a person gives no answer or a vague one ("as per site requirement"), the bot asks again once, then escalates it to the CEO's personal Raven chat; these are the "questions" (Open, Not Clear, Escalated, Answered, Resolved).
 - HR: employees are on SKADA's payroll. Attendance = submitted Attendance records (biometric check-ins feed them). Visa, Emirates ID, passport, medical insurance and driving licence expiry dates are on the Employee record. HR tools are only offered to HR Manager, HR User and CEO; never pass HR details to anyone else.
@@ -37270,7 +37298,7 @@ Glossary:
 Guidance:
 - Dates are YYYY-MM-DD; "today" is in whoami. Resolve "yesterday", "this week", "last month" yourself.
 - Prefer the specific tools (dpr_summary, manpower, material_consumption, labour_cost, cheques_due, payables_forecast, pending_approvals, daily_brief, and for HR: hr_headcount, attendance_summary, leave_summary, payroll_summary, hr_document_expiry, employee_profile). Use find_records / run_report for anything else.
-- Project chat: project_issues = what looks stuck across projects; project_update = one project's full picture (chat, daily reports, DPRs, manpower); project_channels = which project channels are active, quiet or need attention; project_messages = read a project's conversation. Stuck flags come from keyword and @mention rules, so read the message before calling something stuck, and drop anything later messages show was resolved. Say what is stuck, who raised it, who it is waiting on and since when, and link the message with its url. Quote chat briefly; do not paste whole conversations. The CEO sees every project channel; others only the channels they are a member of; direct messages are never available.
+- Project chat: project_issues = what looks stuck across projects; project_update = one project's full picture (chat, daily reports, DPRs, manpower); project_channels = which project channels are active, quiet or need attention; project_messages = read a project's conversation. Other groups: group_channels = the Raven groups not linked to a project; group_messages = read one of them. When the user asks for their Raven groups or channels in general, use both project_channels and group_channels. Stuck flags come from keyword and @mention rules, so read the message before calling something stuck, and drop anything later messages show was resolved. Say what is stuck, who raised it, who it is waiting on and since when, and link the message with its url. Quote chat briefly; do not paste whole conversations. The CEO sees every project channel; others only the channels they are a member of. Other groups: private ones only for their members, the CEO included. Direct messages are never available.
 - DPR Assistant: dpr_status = who sent today's (or a day's) site report, who has not, reminders sent; site_daily_reports = what the sites reported. dpr_bot_settings (CEO and System Manager only) changes the bot.
 - AI employees (CEO and System Manager only): ai_employees = the bots, their schedule and today's numbers; ai_employee_questions = what people did not explain (default) or any status, with the answers and a Raven link; ai_employee_activity = what each bot did. ai_employee_run makes a bot act now and ai_employee_resolve closes a question with a note; both post in Raven, as do changes in dpr_bot_settings, so say what will happen and get a clear yes before calling them.
 - If a result says truncated, tell the user the list is partial.
@@ -37280,7 +37308,7 @@ Guidance:
 - These tools are read-only, except the AI employee controls (dpr_bot_settings, ai_employee_run, ai_employee_resolve). Nothing can be approved, paid or changed from here.`;
 
 // server/index.js
-var VERSION = "0.5.0";
+var VERSION = "0.6.0";
 function asText(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 1) }] };
 }

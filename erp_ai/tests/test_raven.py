@@ -117,3 +117,39 @@ class TestRavenRules(UnitTestCase):
 			patch.object(frappe.db, "has_column", return_value=False),
 		):
 			self.assertEqual([c.name for c in raven._channels()], ["A", "B"])
+
+
+class TestRavenGroups(UnitTestCase):
+	"""Groups not linked to a project: same access as in Raven, with no CEO exception."""
+
+	def _groups(self, readable):
+		rows = [
+			frappe._dict(name="g1", channel_name="Accounts", linked_doctype=None),
+			frappe._dict(name="g2", channel_name="Accounts Payable", linked_doctype=None),
+			frappe._dict(name="g3", channel_name="Private", linked_doctype=None),
+			frappe._dict(name="p1", channel_name="1186-A", linked_doctype="Project"),
+		]
+		return (
+			patch.object(frappe, "get_all", return_value=rows),
+			patch.object(frappe, "get_cached_doc", side_effect=lambda _dt, name: frappe._dict(name=name)),
+			patch(
+				"raven.permissions.channel_has_permission",
+				side_effect=lambda doc, user, ptype: doc.name in readable,
+			),
+			patch.object(raven, "user_roles", return_value={"AI Assistant User", "CEO"}),
+		)
+
+	def test_only_groups_raven_allows_and_no_project_channels(self):
+		a, b, c, d = self._groups({"g1", "g2", "p1"})
+		with a as get_all, b, c, d:
+			self.assertEqual([g.name for g in raven._groups()], ["g1", "g2"])
+			self.assertEqual(get_all.call_args.kwargs["filters"]["is_direct_message"], 0)
+
+	def test_group_is_found_by_exact_name_part_or_id(self):
+		a, b, c, d = self._groups({"g1", "g2"})
+		with a, b, c, d:
+			self.assertEqual(raven._one_group("accounts").name, "g1")
+			self.assertEqual(raven._one_group("payable").name, "g2")
+			self.assertEqual(raven._one_group("g2").name, "g2")
+			for bad in ("acc", "Private", "1186-A", ""):
+				self.assertRaises(frappe.ValidationError, raven._one_group, bad)

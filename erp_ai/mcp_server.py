@@ -37,7 +37,7 @@ Glossary:
 - Material consumption = Material Issue stock entries (from DPRs, bulk issue tool, auto-consumed consumables).
 - Labour cost = Daily Roster worker-days x daily rate (salary/30) + overtime (Overtime Slips). DPR labour was only entered Feb-Sep 2026.
 - Approvals run Pending Accounts -> Pending CEO.
-- Raven = the company chat. Every project has its own Raven channel ("<project ID>-<short name>") where the site team posts daily activity, material requests, inspections and problems.
+- Raven = the company chat. Every project has its own Raven channel ("<project ID>-<short name>") where the site team posts daily activity, material requests, inspections and problems. People also create other groups that belong to no project.
 - Site Daily Report = the daily report a site engineer sends through the DPR Assistant, a Raven bot that asks each rostered project's engineer every evening, follows up and DMs the CEO a summary. It holds manpower, work done, material used, overheads, issues and photos (not the same as the BOQ-line DPR). The bot compares each report with the project's own last days and asks the engineer why when material or overheads are far above the usual, a new material appears, labour is off the roster or a blocker repeats; answers are kept on the report.
 - AI employees = Raven bots that each do a recurring job (the DPR Assistant is the first). When a person gives no answer or a vague one ("as per site requirement"), the bot asks again once, then escalates it to the CEO's personal Raven chat; these are the "questions" (Open, Not Clear, Escalated, Answered, Resolved).
 - HR: employees are on SKADA's payroll. Attendance = submitted Attendance records (biometric check-ins feed them). Visa, Emirates ID, passport, medical insurance and driving licence expiry dates are on the Employee record. HR tools are only offered to HR Manager, HR User and CEO; never pass HR details to anyone else.
@@ -45,7 +45,7 @@ Glossary:
 Guidance:
 - Dates are YYYY-MM-DD; "today" is in whoami. Resolve "yesterday", "this week", "last month" yourself.
 - Prefer the specific tools (dpr_summary, manpower, material_consumption, labour_cost, cheques_due, payables_forecast, pending_approvals, daily_brief, and for HR: hr_headcount, attendance_summary, leave_summary, payroll_summary, hr_document_expiry, employee_profile). Use find_records / run_report for anything else.
-- Project chat: project_issues = what looks stuck across projects; project_update = one project's full picture (chat, daily reports, DPRs, manpower); project_channels = which project channels are active, quiet or need attention; project_messages = read a project's conversation. Stuck flags come from keyword and @mention rules, so read the message before calling something stuck, and drop anything later messages show was resolved. Say what is stuck, who raised it, who it is waiting on and since when, and link the message with its url. Quote chat briefly; do not paste whole conversations. The CEO sees every project channel; others only the channels they are a member of; direct messages are never available.
+- Project chat: project_issues = what looks stuck across projects; project_update = one project's full picture (chat, daily reports, DPRs, manpower); project_channels = which project channels are active, quiet or need attention; project_messages = read a project's conversation. Other groups: group_channels = the Raven groups not linked to a project; group_messages = read one of them. When the user asks for their Raven groups or channels in general, use both project_channels and group_channels. Stuck flags come from keyword and @mention rules, so read the message before calling something stuck, and drop anything later messages show was resolved. Say what is stuck, who raised it, who it is waiting on and since when, and link the message with its url. Quote chat briefly; do not paste whole conversations. The CEO sees every project channel; others only the channels they are a member of. Other groups: private ones only for their members, the CEO included. Direct messages are never available.
 - DPR Assistant: dpr_status = who sent today's (or a day's) site report, who has not, reminders sent; site_daily_reports = what the sites reported. dpr_bot_settings (CEO and System Manager only) changes the bot.
 - AI employees (CEO and System Manager only): ai_employees = the bots, their schedule and today's numbers; ai_employee_questions = what people did not explain (default) or any status, with the answers and a Raven link; ai_employee_activity = what each bot did. ai_employee_run makes a bot act now and ai_employee_resolve closes a question with a note; both post in Raven, as do changes in dpr_bot_settings, so say what will happen and get a clear yes before calling them.
 - If a result says truncated, tell the user the list is partial.
@@ -212,7 +212,7 @@ TOOLS = [
 	dict(name="employee_profile", toolset="hr", fn=hr.employee_profile, title="Employee profile",
 		description="One employee: job details, document expiry dates, current salary, leave balance, this month's attendance, last salary slip and outstanding advances.",
 		properties={"employee": {"type": "string", "description": "Employee ID or name."}}, required=["employee"]),
-	# raven (project chat; CEO sees every project channel, others only their own)
+	# raven (CEO sees every project channel, others only their own; other groups as in Raven itself)
 	dict(name="project_issues", toolset="raven", fn=raven.project_issues, title="What is stuck on projects",
 		description="Scans project Raven channels (default open projects, last 14 days) for what looks stuck: asks and problems where the @mentioned person has not answered, the same thing raised again, urgent or blocked items, material not received, and project channels that went quiet. Grouped by project, worst first.",
 		properties={"project": PROJECT, "company": COMPANY, "days": _int(1, 90, "Look back this many days (default 14)."), "limit": _int(1, 500, "Max projects (default 100).")}),
@@ -229,6 +229,17 @@ TOOLS = [
 			"search": {"type": "string", "description": "Only messages containing this text."}, "sender": {"type": "string", "description": "Part of the sender's name or email."},
 			"include_bots": {"type": "boolean", "description": "Include ERP notifications and system messages (default false)."}, "limit": _int(1, 500, "Max messages (default 200; newest kept).")},
 		required=["project"]),
+	dict(name="group_channels", toolset="raven", fn=raven.group_channels, title="Other Raven groups",
+		description="Raven groups that are not linked to a project (e.g. office, accounts or team groups) and that the user can open in Raven, with activity over the last N days (default 7): messages, people, days since anyone wrote, last message, link. Use it to find a group before reading it with group_messages.",
+		properties={"search": {"type": "string", "description": "Part of the group name."},
+			"days": _int(1, 90, "Look back this many days (default 7)."), "limit": _int(1, 500, "Max groups (default 100).")}),
+	dict(name="group_messages", toolset="raven", fn=raven.group_messages, title="Read group chat",
+		description="Messages of one Raven group that is not linked to a project, including thread replies, for a period (default the last 3 days), oldest first, with sender, mentions, replies, files, linked ERP documents and a link to each message. Filter by text or sender.",
+		properties={"group": {"type": "string", "description": "Group name, part of it, or group_id from group_channels."},
+			"from_date": _date("Start date (default 2 days ago)."), "to_date": _date("End date (default today)."),
+			"search": {"type": "string", "description": "Only messages containing this text."}, "sender": {"type": "string", "description": "Part of the sender's name or email."},
+			"include_bots": {"type": "boolean", "description": "Include ERP notifications and system messages (default false)."}, "limit": _int(1, 500, "Max messages (default 200; newest kept).")},
+		required=["group"]),
 	# DPR Assistant (site daily reports): status and reports are read-only; settings and run are CEO / System Manager only
 	dict(name="dpr_status", toolset="site", fn=dpr_bot.dpr_status, title="Site report status",
 		description="Which sites the DPR Assistant asked for the daily site report on a day (default today), who submitted (on time or late), who has not and for how many days in a row, reminders and escalation, and what the bot found unusual in each report (material or overheads far above the project's usual, new material, labour off the roster, repeated blockers) with the engineer's answer or none yet. Also the bot's settings and whether the CEO report went out.",

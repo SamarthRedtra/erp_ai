@@ -39,7 +39,7 @@ TOOLSETS = {
 	"accounts": {"Accounts User", "Accounts Manager"},
 	"ceo": set(),  # FULL_ACCESS only
 	"hr": {"HR Manager", "HR User", "CEO"},
-	"raven": set(),  # any AI Assistant User, limited to their own Raven project channels
+	"raven": set(),  # any AI Assistant User, limited to the Raven channels they may read
 	"ai_team": set(),  # FULL_ACCESS only: AI employees (DPR Assistant, ...): escalations, activity, controls
 }
 # Toolsets every AI Assistant User gets.
