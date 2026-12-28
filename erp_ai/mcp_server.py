@@ -20,7 +20,7 @@ from frappe.utils import cstr, strip_html
 from werkzeug.wrappers import Response
 
 import erp_ai
-from erp_ai.api import accounts, ai_team, approvals, ceo, core, dpr_bot, hr, raven, site
+from erp_ai.api import accounts, ai_team, approvals, ceo, core, dpr_bot, hr, raven, site, site_ops
 from erp_ai.api._base import allowed_toolsets
 
 SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
@@ -44,7 +44,8 @@ Glossary:
 
 Guidance:
 - Dates are YYYY-MM-DD; "today" is in whoami. Resolve "yesterday", "this week", "last month" yourself.
-- Prefer the specific tools (dpr_summary, manpower, material_consumption, labour_cost, cheques_due, payables_forecast, pending_approvals, daily_brief, and for HR: hr_headcount, attendance_summary, leave_summary, payroll_summary, hr_document_expiry, employee_profile). Use find_records / run_report for anything else.
+- Prefer the specific tools (dpr_summary, manpower, material_consumption, labour_cost, cheques_due, payables_forecast, pending_approvals, daily_brief, and for HR: hr_headcount, attendance_summary, leave_summary, payroll_summary, hr_document_expiry, employee_documents, employee_profile). Use find_records / run_report for anything else.
+- Site questions: site_workers = names on a project's roster; site_stock = what the site warehouse holds; pending_deliveries = LPO material not received; project_details = dates and team. People can ask the same in Raven by typing "AI ..." (Site Assistant), e.g. "AI pending LPO"; when they type such a line here, answer it with the matching tool.
 - Project chat: project_issues = what looks stuck across projects; project_update = one project's full picture (chat, daily reports, DPRs, manpower); project_channels = which project channels are active, quiet or need attention; project_messages = read a project's conversation. Other groups: group_channels = the Raven groups not linked to a project; group_messages = read one of them. When the user asks for their Raven groups or channels in general, use both project_channels and group_channels. Stuck flags come from keyword and @mention rules, so read the message before calling something stuck, and drop anything later messages show was resolved. Say what is stuck, who raised it, who it is waiting on and since when, and link the message with its url. Quote chat briefly; do not paste whole conversations. The CEO sees every project channel; others only the channels they are a member of. Other groups: private ones only for their members, the CEO included. Direct messages are never available.
 - DPR Assistant: dpr_status = who sent today's (or a day's) site report, who has not, reminders sent; site_daily_reports = what the sites reported. dpr_bot_settings (CEO and System Manager only) changes the bot.
 - AI employees (CEO and System Manager only): ai_employees = the bots, their schedule and today's numbers; ai_employee_questions = what people did not explain (default) or any status, with the answers and a Raven link; ai_employee_activity = what each bot did. ai_employee_run makes a bot act now and ai_employee_resolve closes a question with a note; both post in Raven, as do changes in dpr_bot_settings, so say what will happen and get a clear yes before calling them.
@@ -240,6 +241,26 @@ TOOLS = [
 			"search": {"type": "string", "description": "Only messages containing this text."}, "sender": {"type": "string", "description": "Part of the sender's name or email."},
 			"include_bots": {"type": "boolean", "description": "Include ERP notifications and system messages (default false)."}, "limit": _int(1, 500, "Max messages (default 200; newest kept).")},
 		required=["group"]),
+	# the Site Assistant's commands ("AI ..." in Raven) that had no tool yet
+	dict(name="site_workers", toolset="site", fn=site_ops.site_workers, title="Who is on site",
+		description="Names and designations of the workers on a project's Daily Roster for a day, with the engineer. Without a date: today, or the latest roster when today's is not made yet. For numbers over a period use manpower.",
+		properties={"project": PROJECT, "date": _date("Day (default today, else the latest roster).")}, required=["project"]),
+	dict(name="site_stock", toolset="site", fn=site_ops.site_stock, title="Stock at site",
+		description="What a project's site warehouse holds now, by item (quantities, no values). Filter by part of the item name.",
+		properties={"project": PROJECT, "item": {"type": "string", "description": "Item name or part of it."}, "limit": LIMIT}, required=["project"]),
+	dict(name="pending_deliveries", toolset="site", fn=site_ops.pending_deliveries, title="LPO material not received",
+		description="Ordered material still to be delivered: lines of submitted LPOs that are not fully received, with pending and ordered quantity, supplier, required date and days late (no prices). By project and item, or everything the user may see.",
+		properties={"project": PROJECT, "item": {"type": "string", "description": "Item name or part of it."},
+			"late_only": {"type": "boolean", "description": "Only lines past their required date (default false)."}, "company": COMPANY, "limit": LIMIT}),
+	dict(name="project_details", toolset="site", fn=site_ops.project_details, title="Project details",
+		description="Status, progress, dates, customer, site warehouse and team (role, name, designation) of a project. For what is happening on it use project_update.",
+		properties={"project": PROJECT}, required=["project"]),
+	dict(name="employee_documents", toolset="hr", fn=site_ops.employee_documents, title="Employee documents",
+		description="Employees with all their documents (visa, Emirates ID, passport, medical insurance, driving licence): status, expiry date and days left, and whether the number is recorded. For one person, for the workers of a project (from its latest Daily Rosters), or for everybody; filter by document and by status. Use this for \"show document details\" and for documents of a site's workers; hr_document_expiry gives only what is expired or due. Numbers and scans are not returned: link to the employee instead.",
+		properties={"project": PROJECT, "employee": {"type": "string", "description": "Employee ID or name (one person)."},
+			"document": _enum(["all", "visa", "emirates_id", "passport", "medical_insurance", "driving_license"], "Default all."),
+			"status": _enum(["all", "expired", "expiring", "valid", "not_recorded", "date_looks_wrong"], "Only documents in this state (default all)."),
+			"within_days": _int(0, 366, "Expiring = within this many days (default 60)."), "company": COMPANY, "limit": LIMIT}),
 	# DPR Assistant (site daily reports): status and reports are read-only; settings and run are CEO / System Manager only
 	dict(name="dpr_status", toolset="site", fn=dpr_bot.dpr_status, title="Site report status",
 		description="Which sites the DPR Assistant asked for the daily site report on a day (default today), who submitted (on time or late), who has not and for how many days in a row, reminders and escalation, and what the bot found unusual in each report (material or overheads far above the project's usual, new material, labour off the roster, repeated blockers) with the engineer's answer or none yet. Also the bot's settings and whether the CEO report went out.",

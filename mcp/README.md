@@ -162,6 +162,11 @@ Quick check of the claude.ai endpoint (no login needed): `curl -si -X POST https
 | `project_messages` | project chat | read one project's conversation (with thread replies) for a period; filter by text or sender |
 | `group_channels` | project chat | Raven groups not linked to a project that the user can open, with activity and days quiet |
 | `group_messages` | project chat | read one such group's conversation (with thread replies) for a period; filter by text or sender |
+| `site_workers` | site | names and designations on a project's Daily Roster (`manpower` gives the numbers) |
+| `site_stock` | site | what a project's site warehouse holds, no values |
+| `pending_deliveries` | site | LPO material not received yet, late lines marked, no prices |
+| `project_details` | site | status, dates, site warehouse and team |
+| `employee_documents` | HR | visa, Emirates ID, passport, insurance and licence per person: one employee, a site's workers or everybody. Says whether a number is recorded but never sends numbers or scans |
 | `dpr_status` | site | DPR Assistant: which sites were asked for the daily site report, who submitted (on time / late), who has not (and how many days in a row), reminders and escalation, what looked unusual and the engineer's answer |
 | `site_daily_reports` | site | what the sites reported: manpower vs roster, work done, material used, overheads, blockers, needs from office, the bot's checks with explanations |
 | `dpr_bot_settings` | AI team (CEO, System Manager) | **changes** the DPR Assistant: on/off, pilot projects, roster rule, skip days, ask / follow-up / CEO report times, who gets the report, how strict the checks are |

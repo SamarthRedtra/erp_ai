@@ -37107,6 +37107,70 @@ var TOOLS = [
       limit: external_exports.number().int().min(1).max(500).optional().describe("Max messages (default 200; newest kept).")
     }
   },
+  // ---------------------------------------------------------------- the Site Assistant's commands ("AI ..." in Raven) that had no tool yet
+  {
+    name: "site_workers",
+    toolset: "site",
+    method: "erp_ai.api.site_ops.site_workers",
+    title: "Who is on site",
+    description: "Names and designations of the workers on a project's Daily Roster for a day, with the engineer. Without a date: today, or the latest roster when today's is not made yet. For numbers over a period use manpower.",
+    input: {
+      project: project.unwrap().describe('Project ID (e.g. "1160", "SKD-46"), project number, or part of the project name.'),
+      date: date5("Day (default today, else the latest roster).")
+    }
+  },
+  {
+    name: "site_stock",
+    toolset: "site",
+    method: "erp_ai.api.site_ops.site_stock",
+    title: "Stock at site",
+    description: "What a project's site warehouse holds now, by item (quantities, no values). Filter by part of the item name.",
+    input: {
+      project: project.unwrap().describe('Project ID (e.g. "1160", "SKD-46"), project number, or part of the project name.'),
+      item: external_exports.string().optional().describe("Item name or part of it."),
+      limit: external_exports.number().int().min(1).max(500).optional().describe("How many individual items to list (default 100; totals always cover all).")
+    }
+  },
+  {
+    name: "pending_deliveries",
+    toolset: "site",
+    method: "erp_ai.api.site_ops.pending_deliveries",
+    title: "LPO material not received",
+    description: "Ordered material still to be delivered: lines of submitted LPOs that are not fully received, with pending and ordered quantity, supplier, required date and days late (no prices). By project and item, or everything the user may see.",
+    input: {
+      project,
+      item: external_exports.string().optional().describe("Item name or part of it."),
+      late_only: external_exports.boolean().optional().describe("Only lines past their required date (default false)."),
+      company,
+      limit: external_exports.number().int().min(1).max(500).optional().describe("How many individual items to list (default 100; totals always cover all).")
+    }
+  },
+  {
+    name: "project_details",
+    toolset: "site",
+    method: "erp_ai.api.site_ops.project_details",
+    title: "Project details",
+    description: "Status, progress, dates, customer, site warehouse and team (role, name, designation) of a project. For what is happening on it use project_update.",
+    input: {
+      project: project.unwrap().describe('Project ID (e.g. "1160", "SKD-46"), project number, or part of the project name.')
+    }
+  },
+  {
+    name: "employee_documents",
+    toolset: "hr",
+    method: "erp_ai.api.site_ops.employee_documents",
+    title: "Employee documents",
+    description: `Employees with all their documents (visa, Emirates ID, passport, medical insurance, driving licence): status, expiry date and days left, and whether the number is recorded. For one person, for the workers of a project (from its latest Daily Rosters), or for everybody; filter by document and by status. Use this for "show document details" and for documents of a site's workers; hr_document_expiry gives only what is expired or due. Numbers and scans are not returned: link to the employee instead.`,
+    input: {
+      project,
+      employee: external_exports.string().optional().describe("Employee ID or name (one person)."),
+      document: external_exports.enum(["all", "visa", "emirates_id", "passport", "medical_insurance", "driving_license"]).optional().describe("Default all."),
+      status: external_exports.enum(["all", "expired", "expiring", "valid", "not_recorded", "date_looks_wrong"]).optional().describe("Only documents in this state (default all)."),
+      within_days: external_exports.number().int().min(0).max(366).optional().describe("Expiring = within this many days (default 60)."),
+      company,
+      limit: external_exports.number().int().min(1).max(500).optional().describe("How many individual items to list (default 100; totals always cover all).")
+    }
+  },
   // ---------------------------------------------------------------- DPR Assistant (site daily reports)
   {
     name: "dpr_status",
@@ -37297,7 +37361,8 @@ Glossary:
 
 Guidance:
 - Dates are YYYY-MM-DD; "today" is in whoami. Resolve "yesterday", "this week", "last month" yourself.
-- Prefer the specific tools (dpr_summary, manpower, material_consumption, labour_cost, cheques_due, payables_forecast, pending_approvals, daily_brief, and for HR: hr_headcount, attendance_summary, leave_summary, payroll_summary, hr_document_expiry, employee_profile). Use find_records / run_report for anything else.
+- Prefer the specific tools (dpr_summary, manpower, material_consumption, labour_cost, cheques_due, payables_forecast, pending_approvals, daily_brief, and for HR: hr_headcount, attendance_summary, leave_summary, payroll_summary, hr_document_expiry, employee_documents, employee_profile). Use find_records / run_report for anything else.
+- Site questions: site_workers = names on a project's roster; site_stock = what the site warehouse holds; pending_deliveries = LPO material not received; project_details = dates and team. People can ask the same in Raven by typing "AI ..." (Site Assistant), e.g. "AI pending LPO"; when they type such a line here, answer it with the matching tool.
 - Project chat: project_issues = what looks stuck across projects; project_update = one project's full picture (chat, daily reports, DPRs, manpower); project_channels = which project channels are active, quiet or need attention; project_messages = read a project's conversation. Other groups: group_channels = the Raven groups not linked to a project; group_messages = read one of them. When the user asks for their Raven groups or channels in general, use both project_channels and group_channels. Stuck flags come from keyword and @mention rules, so read the message before calling something stuck, and drop anything later messages show was resolved. Say what is stuck, who raised it, who it is waiting on and since when, and link the message with its url. Quote chat briefly; do not paste whole conversations. The CEO sees every project channel; others only the channels they are a member of. Other groups: private ones only for their members, the CEO included. Direct messages are never available.
 - DPR Assistant: dpr_status = who sent today's (or a day's) site report, who has not, reminders sent; site_daily_reports = what the sites reported. dpr_bot_settings (CEO and System Manager only) changes the bot.
 - AI employees (CEO and System Manager only): ai_employees = the bots, their schedule and today's numbers; ai_employee_questions = what people did not explain (default) or any status, with the answers and a Raven link; ai_employee_activity = what each bot did. ai_employee_run makes a bot act now and ai_employee_resolve closes a question with a note; both post in Raven, as do changes in dpr_bot_settings, so say what will happen and get a clear yes before calling them.
@@ -37308,7 +37373,7 @@ Guidance:
 - These tools are read-only, except the AI employee controls (dpr_bot_settings, ai_employee_run, ai_employee_resolve). Nothing can be approved, paid or changed from here.`;
 
 // server/index.js
-var VERSION = "0.6.0";
+var VERSION = "0.7.0";
 function asText(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 1) }] };
 }

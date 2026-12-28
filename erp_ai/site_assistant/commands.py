@@ -145,7 +145,7 @@ def _document_state(value, today_d):
 	return (f"⚠️ {_d(d)} ({left} days)" if left <= EXPIRING_DAYS else _d(d)), left
 
 
-def _latest_roster_day(projects):
+def latest_roster_day(projects):
 	"""Date of the newest roster in the last ROSTER_DAYS days, or None."""
 	filters = {
 		"docstatus": 1,
@@ -157,9 +157,9 @@ def _latest_roster_day(projects):
 	return frappe.db.get_value("Daily Roster", filters, "date", order_by="date desc")
 
 
-def _site_workers(projects):
+def site_workers(projects):
 	"""(everybody on these projects' rosters in the 7 days up to the newest roster, that roster's date)."""
-	end = _latest_roster_day(projects)
+	end = latest_roster_day(projects)
 	if not end:
 		return set(), None
 	rosters = site._rosters(add_days(end, -6), end, resolve_companies(None), projects)
@@ -172,7 +172,7 @@ def documents(req):
 	extra = {}
 	scope = "all active employees"
 	if req.projects and not req.everyone and not req.extra:
-		workers, roster_day = _site_workers(req.projects)
+		workers, roster_day = site_workers(req.projects)
 		if not workers:
 			return Answer(
 				title("Employee documents", _where(req))
@@ -312,7 +312,7 @@ def roster(req):
 	rosters = site._rosters(start, end, resolve_companies(None), _scope(req))
 	note = ""
 	if not rosters and not req.from_date:
-		latest = _latest_roster_day(_scope(req))
+		latest = latest_roster_day(_scope(req))
 		if latest:
 			start = end = latest
 			rosters = site._rosters(start, end, resolve_companies(None), _scope(req))
@@ -503,12 +503,8 @@ def material(req):
 	)
 
 
-def stock(req):
-	"""What the project's warehouse holds now."""
-	warehouse = frappe.db.get_value("Project", req.projects[0], "site_location")
-	head = title("Stock at site", _where(req) + (f"; {warehouse}" if warehouse else ""))
-	if not warehouse:
-		return Answer(head + "<p>This project has no site warehouse set (Project, Site Location).</p>")
+def stock_rows(warehouse, item=None):
+	"""Items with a quantity in a warehouse, by name."""
 	bins = frappe.get_all(
 		"Bin", filters={"warehouse": warehouse, "actual_qty": [">", 0]}, fields=["item_code", "actual_qty", "stock_uom"]
 	)
@@ -522,7 +518,16 @@ def stock(req):
 	)
 	for b in bins:
 		b.item_name = names.get(b.item_code) or b.item_code
-	bins = sorted((b for b in bins if _matches(b, req.extra)), key=lambda b: b.item_name)
+	return sorted((b for b in bins if _matches(b, item)), key=lambda b: b.item_name)
+
+
+def stock(req):
+	"""What the project's warehouse holds now."""
+	warehouse = frappe.db.get_value("Project", req.projects[0], "site_location")
+	head = title("Stock at site", _where(req) + (f"; {warehouse}" if warehouse else ""))
+	if not warehouse:
+		return Answer(head + "<p>This project has no site warehouse set (Project, Site Location).</p>")
+	bins = stock_rows(warehouse, req.extra)
 	return Answer(
 		head
 		+ (
@@ -532,8 +537,8 @@ def stock(req):
 	)
 
 
-def lpo(req):
-	"""Ordered material not fully received (no prices)."""
+def lpo_rows(companies, projects, item=None):
+	"""LPO lines not fully received, oldest required date first; projects None = no limit."""
 	orders = {
 		o.name: o
 		for o in frappe.get_all(
@@ -541,13 +546,12 @@ def lpo(req):
 			filters={
 				"docstatus": 1,
 				"status": ["in", ["To Receive", "To Receive and Bill"]],
-				"company": ["in", resolve_companies(None)],
+				"company": ["in", companies],
 			},
 			fields=["name", "supplier_name", "project", "transaction_date"],
 		)
 	}
 	today_d = getdate(today())
-	allowed = set(req.projects)
 	rows = []
 	for i in frappe.get_all(
 		"Purchase Order Item",
@@ -557,18 +561,38 @@ def lpo(req):
 	):
 		order = orders[i.parent]
 		pending = flt(i.qty) - flt(i.received_qty)
-		if pending <= 0 or (i.project or order.project) not in allowed or not _matches(i, req.extra):
+		line_project = i.project or order.project
+		if pending <= 0 or (projects is not None and line_project not in projects) or not _matches(i, item):
 			continue
-		late = i.schedule_date and getdate(i.schedule_date) < today_d
 		rows.append(
-			(
-				i.item_name,
-				f"{quantity(pending)} of {quantity(i.qty)} {i.uom or ''}",
-				order.supplier_name,
-				(i.parent, doc_url("Purchase Order", i.parent)),
-				f"{'⚠️ ' if late else ''}{_d(i.schedule_date)}",
-			)
+			{
+				"item": i.item_name,
+				"project": line_project,
+				"pending": flt(pending, 3),
+				"ordered": flt(i.qty, 3),
+				"uom": i.uom,
+				"supplier": order.supplier_name,
+				"lpo": i.parent,
+				"order_date": order.transaction_date,
+				"required_by": i.schedule_date,
+				"days_late": max(date_diff(today_d, i.schedule_date), 0) if i.schedule_date else 0,
+			}
 		)
+	return rows
+
+
+def lpo(req):
+	"""Ordered material not fully received (no prices)."""
+	rows = [
+		(
+			r["item"],
+			f"{quantity(r['pending'])} of {quantity(r['ordered'])} {r['uom'] or ''}",
+			r["supplier"],
+			(r["lpo"], doc_url("Purchase Order", r["lpo"])),
+			f"{'⚠️ ' if r['days_late'] else ''}{_d(r['required_by'])}",
+		)
+		for r in lpo_rows(resolve_companies(None), req.projects, req.extra)
+	]
 	head = title(f"LPO material not received: {len(rows)} lines", _where(req) + (f"; item “{req.extra}”" if req.extra else ""))
 	return Answer(
 		head + (table(["Item", "Pending", "Supplier", "LPO", "Required by"], rows) or "<p>Nothing pending.</p>")

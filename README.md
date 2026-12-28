@@ -92,4 +92,6 @@ Site roles are those of the `site` toolset in `erp_ai/api/_base.py`; System Mana
 
 **Pick-list.** When a message in Raven starts with "AI", the message box lists the commands this person may use (arrow keys and Enter, Tab, or tap). This part is in the Raven app (`AICommandSuggestion.tsx`) and needs `bench build --app raven`. The list itself is `SUGGESTIONS` in `site_assistant/commands.py`.
 
+**Same questions in Claude.** The connector has a tool for each command: `employee_documents`, `attendance_summary`, `site_workers` / `manpower`, `dpr_summary`, `dpr_missing`, `site_daily_reports`, `material_consumption`, `site_stock`, `pending_deliveries`, `project_issues`, `project_details`, `pending_approvals`. Unlike in Raven, what Claude reads there goes to Anthropic, so ID and passport numbers are left out.
+
 Every question is logged in **AI Employee Activity**. To add a command: a keyword in `site_assistant/parser.py` and a function in `site_assistant/commands.py`.

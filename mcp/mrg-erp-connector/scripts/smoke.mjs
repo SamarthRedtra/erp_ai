@@ -31,6 +31,9 @@ const SAMPLE_ARGS = {
   payables_forecast: { to_date: `${today.slice(0, 4)}-12-31` },
   daily_brief: {},
   group_messages: null, // needs a group
+  site_workers: null, // the next three need a project
+  site_stock: null,
+  project_details: null,
 };
 
 const me = await client.call("erp_ai.api.core.whoami");
