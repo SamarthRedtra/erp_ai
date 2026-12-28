@@ -143,8 +143,15 @@ after_migrate = "erp_ai.install.after_migrate"
 doc_events = {
 	"Post Dated Cheques": {
 		"before_insert": "erp_ai.signing.set_default_signing_status",
-	}
+	},
+	# Site Assistant: "AI ..." typed in Raven is answered from the ERP
+	"Raven Message": {
+		"after_insert": "erp_ai.site_assistant.bot.on_raven_message",
+	},
 }
+
+# Raven bots that run on construction_management's AI employees framework
+ai_employees = ["erp_ai.site_assistant.employee.SiteAssistant"]
 
 # Scheduled Tasks
 # ---------------

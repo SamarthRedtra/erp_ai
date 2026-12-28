@@ -289,7 +289,10 @@ def manpower(from_date=None, to_date=None, company=None, project=None, group_by=
 def dpr_missing(from_date=None, to_date=None, company=None, project=None):
 	"""Project-days with a Daily Roster but no DPR (and DPRs with no roster)."""
 	from_d, to_d = date_range(from_date, to_date, default_days=6)
-	companies, projects = resolve_companies(company), resolve_projects(project)
+	return dpr_missing_data(from_d, to_d, resolve_companies(company), resolve_projects(project))
+
+
+def dpr_missing_data(from_d, to_d, companies, projects):
 	rosters = _rosters(from_d, to_d, companies, projects)
 	dprs = _dpr_rows(from_d, to_d, companies, projects)
 	dpr_days = defaultdict(int)

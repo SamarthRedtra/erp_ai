@@ -17,6 +17,7 @@ def after_migrate():
 	ensure_role()
 	create_custom_fields(SIGNING_FIELDS, update=True)
 	set_oauth_branding()
+	ensure_site_assistant_bot()
 
 
 def set_oauth_branding():
@@ -34,6 +35,25 @@ def set_oauth_branding():
 		frappe.db.set_single_value("OAuth Settings", "resource_name", BRAND)
 	if settings.resource_documentation == FRAPPE_DEFAULT_RESOURCE_DOCS:
 		frappe.db.set_single_value("OAuth Settings", "resource_documentation", "")
+
+
+def ensure_site_assistant_bot():
+	"""Raven Bot for the Site Assistant (plain bot, no AI model). Off until enabled in its settings."""
+	from erp_ai.site_assistant.bot import BOT_NAME
+
+	if "raven" not in frappe.get_installed_apps() or frappe.db.exists("Raven Bot", BOT_NAME):
+		return
+	try:
+		frappe.get_doc(
+			{
+				"doctype": "Raven Bot",
+				"bot_name": BOT_NAME,
+				"description": 'Type "AI help" in any group, or message me, to get site information from the ERP.',
+				"is_ai_bot": 0,
+			}
+		).insert(ignore_permissions=True)
+	except Exception:
+		frappe.log_error(title="Site Assistant: could not create the Raven Bot")
 
 
 def ensure_role():

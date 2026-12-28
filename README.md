@@ -63,3 +63,33 @@ Pre-commit is configured to use the following tools for checking and formatting 
 mit
 # erp_ai
 # erp_ai
+
+## Site Assistant (Raven)
+
+People type **AI ...** in Raven and the bot answers from the ERP. It uses fixed keywords, not an AI model: nothing leaves the ERP and there is no usage cost.
+
+**Switch it on:** run `bench migrate` (creates the bot), then tick **Enabled** in **Site Assistant Settings**.
+
+| Type | You get | Who |
+|---|---|---|
+| `AI help` | the commands this person may use | everyone |
+| `AI show documents` | visa, Emirates ID, passport, insurance and licence of the site's workers, plus an Excel with the numbers. Also `AI documents Ahmed`, `AI expired visa`, `AI documents expiring 30 days`, `AI documents all employees` | HR Manager, HR User, CEO |
+| `AI absent today` | absent and on leave | HR Manager, HR User, CEO |
+| `AI manpower` | names on the Daily Roster | site roles |
+| `AI work done this week` | DPR quantities per BOQ line | site roles |
+| `AI missing DPR` | roster days without a DPR | site roles |
+| `AI site report` | latest daily site report | site roles |
+| `AI material used last 7 days` | material issued | site roles |
+| `AI stock cement` | what the site warehouse holds | site roles |
+| `AI pending LPO` | ordered material not received, late ones marked | site roles |
+| `AI issues` | unanswered or stuck points in the project chat | members of the channel |
+| `AI project details` | status, dates, team | site roles |
+| `AI approvals` | what waits for your approval | purchase and accounts roles, CEO |
+
+Site roles are those of the `site` toolset in `erp_ai/api/_base.py`; System Manager and CEO have them too. Company and project access apply as everywhere else. The AI Assistant User role is not needed.
+
+**Where the answer goes.** Site data of the group's own project is posted in the group, without prices or costs. HR data, approvals, other projects and overviews of all projects go to the person's private chat with the bot. In that chat the word "AI" is optional.
+
+**Pick-list.** When a message in Raven starts with "AI", the message box lists the commands this person may use (arrow keys and Enter, Tab, or tap). This part is in the Raven app (`AICommandSuggestion.tsx`) and needs `bench build --app raven`. The list itself is `SUGGESTIONS` in `site_assistant/commands.py`.
+
+Every question is logged in **AI Employee Activity**. To add a command: a keyword in `site_assistant/parser.py` and a function in `site_assistant/commands.py`.
