@@ -182,6 +182,7 @@ Quick check of the claude.ai endpoint (no login needed): `curl -si -X POST https
 | `dpr_form` | site | one site's report in detail, what is still missing, and the choices for filling it |
 | `dpr_fill` | site (the project's site team; approvers after sending) | **saves** people, work and materials into the report, not sent yet |
 | `dpr_send` | site (the project's site team) | **sends** the report for approval, after a preview |
+| `dpr_add` | site (the project's site team) | **adds** another DPR to a report already sent, also for the same BOQ item and site (at most 3 a day), after a preview |
 | `attendance_approve` | site (attendance approvers, CEO, System Manager) | **approves** a site's attendance and, if asked, creates the Employee Checkins, after a preview |
 | `dpr_approve` | site (DPR approvers, CEO, System Manager) | **approves** and submits a site's DPRs, which issues the material, after a preview |
 | `dpr_bot_settings` | AI team (CEO, System Manager) | **changes** the DPR Assistant: on/off, pilot projects, roster rule, skip days, ask / follow-up / CEO report times, who gets the report, how strict the checks are |
@@ -211,7 +212,7 @@ In claude.ai and Claude Desktop they are in the **+** menu under the connector; 
 ## 6. Security notes
 - Project chat: Claude reads Raven messages only through these tools, with the rules in section 2. The text of the messages Claude reads goes to Anthropic like any other tool result.
 - Site users can start their own site's daily report (`dpr_open`, empty) and answer the DPR Assistant's questions (`dpr_answer`); both check the project's site team and are marked as not read-only.
-- `dpr_fill`, `dpr_send`, `attendance_approve` and `dpr_approve` run the site report page's own functions, so its rules apply. `additional_salary_add`, `additional_salary_submit` and `arrears_set_reason` use the person's ERP permission on Additional Salary. All but `dpr_fill` return a preview and change nothing until called with `confirm=true`.
+- `dpr_fill`, `dpr_send`, `dpr_add`, `attendance_approve` and `dpr_approve` run the site report page's own functions, so its rules apply. `additional_salary_add`, `additional_salary_submit` and `arrears_set_reason` use the person's ERP permission on Additional Salary. All but `dpr_fill` return a preview and change nothing until called with `confirm=true`.
 - `dpr_bot_settings`, `ai_employee_run` and `ai_employee_resolve` change a bot's settings, make it post in project channels and DM the CEO, or close a question. They are only offered to CEO and System Manager, are marked as not read-only so Claude asks before calling them, and are logged like every call. No other tool creates, changes or deletes ERP transactions. (The "Mark as Signed" button on a cheque is in the ERP, not in Claude.)
 - Every call is logged in **MCP Request Log** (user, tool, arguments, rows, time); kept 180 days.
 - Never share API keys. Each person uses their own; regenerate keys if a laptop is lost.

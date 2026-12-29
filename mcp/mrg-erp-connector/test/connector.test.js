@@ -59,7 +59,7 @@ test("DPR Assistant: status for site users, AI team tools only with the ai_team 
   }
   assert.deepEqual(ceo.prompts, ["dpr_followup", "ai_team_report"]);
   const writes = TOOLS.filter((t) => t.readOnly === false).map((t) => t.name).sort();
-  assert.deepEqual(writes, ["additional_salary_add", "additional_salary_submit", "ai_employee_resolve", "ai_employee_run", "arrears_set_reason", "attendance_approve", "dpr_answer", "dpr_approve", "dpr_bot_settings", "dpr_fill", "dpr_open", "dpr_send"]);
+  assert.deepEqual(writes, ["additional_salary_add", "additional_salary_submit", "ai_employee_resolve", "ai_employee_run", "arrears_set_reason", "attendance_approve", "dpr_add", "dpr_answer", "dpr_approve", "dpr_bot_settings", "dpr_fill", "dpr_open", "dpr_send"]);
 });
 
 test("bad keys leave only connection_status", async () => {

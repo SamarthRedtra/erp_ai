@@ -77,7 +77,7 @@ class TestMcpServer(UnitTestCase):
 	def test_which_tools_are_not_read_only(self):
 		writes = {t["name"] for t in mcp_server.TOOLS if not mcp_server._tool_definition(t)["annotations"]["readOnlyHint"]}
 		own = {"dpr_open", "dpr_answer"}  # the person's own site report and own answer
-		report = {"dpr_fill", "dpr_send", "attendance_approve", "dpr_approve"}
+		report = {"dpr_fill", "dpr_send", "dpr_add", "attendance_approve", "dpr_approve"}
 		salary = {"additional_salary_add", "additional_salary_submit", "arrears_set_reason"}
 		ai_team = {"dpr_bot_settings", "ai_employee_run", "ai_employee_resolve"}
 		self.assertEqual(writes, own | report | salary | ai_team)

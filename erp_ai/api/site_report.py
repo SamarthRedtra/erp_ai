@@ -70,7 +70,7 @@ def _summary(name, form):
 		"work": [
 			{
 				"boq_item": w["boq_item"], "label": w["label"], "qty": w["qty"], "unit": w["unit"],
-				"site": sites.get(w["project_site"]), "dpr": w["dpr"], "dpr_url": doc_url("Daily Progress Record", w["dpr"]) if w["dpr"] else None,
+				"site": sites.get(w["project_site"]), "activity": w["activity"], "dpr": w["dpr"], "dpr_url": doc_url("Daily Progress Record", w["dpr"]) if w["dpr"] else None,
 				"approved": w["approved"], "problem": w["dpr_note"] or None,
 			}
 			for w in form["work_items"]
@@ -78,7 +78,7 @@ def _summary(name, form):
 		"materials": [
 			{
 				"item_code": m["item_code"], "item_name": m["item_name"], "qty": m["qty"], "uom": m["uom"],
-				"boq_item": m["boq_item"], "site": sites.get(m["project_site"]), "already_issued": m["source"] == "Issued in ERP",
+				"boq_item": m["boq_item"], "site": sites.get(m["project_site"]), "activity": m["activity"], "already_issued": m["source"] == "Issued in ERP",
 			}
 			for m in form["materials"]
 		],
@@ -95,6 +95,7 @@ def dpr_form(project, date=None):
 		**_summary(name, form),
 		"you_can": {
 			"fill_and_send": form["can_edit"],
+			"add_another_dpr": form["can_add_dpr"],
 			"approve_attendance": form["approve_attendance"],
 			"approve_dpr": form["approve_dpr"],
 		},
@@ -155,7 +156,8 @@ def _work(form, changes):
 	rows = [dict(w) for w in form["work_items"]]
 	for change in changes:
 		item = _pick(change.get("boq_item"), form["boq_items"], "boq_item", "label", _("BOQ item"))
-		rows = _upsert(rows, {"boq_item": item["boq_item"], "project_site": _site(form, change.get("site"))}, {"qty": flt(change.get("qty"))})
+		key = {"boq_item": item["boq_item"], "project_site": _site(form, change.get("site")), "activity": cint(change.get("activity")) or 1}
+		rows = _upsert(rows, key, {"qty": flt(change.get("qty"))})
 	return rows
 
 
@@ -171,9 +173,10 @@ def _materials(form, work, changes):
 		else:
 			frappe.throw(_("Say for which BOQ item {0} was used.").format(item["item_name"]))
 		site = _site(form, change["site"]) if change.get("site") else line.get("project_site")
+		activity = cint(change.get("activity")) or (line["activity"] if len(work) == 1 else 1)
 		rows = _upsert(
 			rows,
-			{"item_code": item["item_code"], "boq_item": line["boq_item"], "project_site": site},
+			{"item_code": item["item_code"], "boq_item": line["boq_item"], "project_site": site, "activity": activity},
 			{"item_name": item["item_name"], "uom": item["uom"], "qty": flt(change.get("qty")), "source": "Reported by site"},
 		)
 	return rows
@@ -217,6 +220,46 @@ def dpr_send(project, date=None, confirm=False):
 			report=_summary(name, form),
 		)
 	return {"done": True, **_summary(name, api.submit_site_report(name, {"workers": form["workers"]}))}
+
+
+@tool("site")
+def dpr_add(project, date=None, work=None, materials=None, confirm=False):
+	name, form = _open(project, date)
+	from construction_management.dpr_bot import api
+
+	if form["status"] != "Submitted":
+		frappe.throw(_("This report is not sent yet. Put the work in it with dpr_fill (activity 2 or 3 for the same item and site)."))
+	if not form["can_add_dpr"]:
+		raise ToolDenied(_("A DPR can no longer be added to this day. Ask the project manager."))
+	lines = _work({**form, "work_items": []}, as_list(work))
+	if not lines:
+		frappe.throw(_("Say which BOQ item was done and its quantity."))
+	used = _materials({**form, "materials": []}, lines, as_list(materials)) if materials else []
+	sites = {s["name"]: s["label"] for s in form["sites"]}
+	labels = {i["boq_item"]: i for i in form["boq_items"]}
+	preview, there = [], [*form["work_items"], *form["other_dprs"]]
+	for line in lines:
+		same = [d for d in there if d["boq_item"] == line["boq_item"] and (d["project_site"] or None) == line["project_site"]]
+		if len(same) >= form["dprs_per_day"]:
+			frappe.throw(_("{0} already has {1} DPRs for this site and day, which is the limit.").format(labels[line["boq_item"]]["label"], len(same)))
+		line["materials"] = [m for m in used if all(m[k] == line[k] for k in ("boq_item", "project_site", "activity"))]
+		preview.append(
+			{
+				"boq_item": line["boq_item"], "label": labels[line["boq_item"]]["label"], "qty": line["qty"], "unit": labels[line["boq_item"]]["unit"],
+				"site": sites.get(line["project_site"]), "materials": [{k: m[k] for k in ("item_code", "item_name", "qty", "uom")} for m in line["materials"]],
+				"number_today": f"DPR {len(same) + 1} of {form['dprs_per_day']} for this item and site",
+				"already_there": [{"qty": d["qty"], "dpr": d.get("dpr") or d.get("name")} for d in same],
+			}
+		)  # fmt: skip
+		there.append(line)
+	if len(used) != sum(len(line["materials"]) for line in lines):
+		frappe.throw(_("A material is for a BOQ item, site or activity that is not in this new DPR."))
+	if not cint(confirm):
+		return confirm_first(
+			"Add these as separate DPRs to the report that was already sent, and ask the DPR approver to approve them. What was sent before stays as it is. If already_there is not empty, tell the user which DPR of the day this is.",
+			new_dprs=preview,
+		)
+	return {"done": True, "added": preview, **_summary(name, api.add_dpr(name, {"work_items": lines}))}
 
 
 def _for_approval(project, date, part):
