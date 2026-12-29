@@ -17,6 +17,7 @@ MAX_EXTRA_WORDS = 5
 KEYWORDS = {
 	"help": r"help|commands?|options?|menu",
 	"missing": r"(missing|pending|not submitted|no) (dprs?|site reports?|daily reports?|reports?)|(dprs?|reports?) (missing|pending|not submitted)",
+	"fill": r"(fill|add|enter|start|open|create|new)( in| up)?(\s+(the|a|an|my|our|new))*\s+(dpr|site report|daily report)|^\s*(the |my )?dpr",
 	"documents": r"documents?|docs?|papers|visas?|passports?|emirates ids?|eids?|(medical |health )?insurances?|(driving )?licen[cs]es?|expired|expir(y|ing|es)",
 	"attendance": r"attendance|absent(ees?)?|on leave|leaves?",
 	"approvals": r"approvals?|to approve",
@@ -62,6 +63,8 @@ def parse(text):
 	key = next((k for k, pattern in KEYWORDS.items() if pattern.search(rest)), None)
 	if not key:
 		return None
+	if key == "fill" and period[0] != period[1]:  # "DPR this week": what was done, not one day to fill
+		key = "work"
 	everyone = bool(EVERYONE.search(rest))
 	marked = None
 	if key != "project" and (found := MARKED_PROJECT.search(rest)):

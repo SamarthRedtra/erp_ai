@@ -74,10 +74,19 @@ class TestMcpServer(UnitTestCase):
 		self.assertFalse(d["inputSchema"]["additionalProperties"])
 		self.assertEqual(d["inputSchema"]["required"], ["doctype", "name"])
 
-	def test_only_ai_employee_controls_are_not_read_only(self):
+	def test_which_tools_are_not_read_only(self):
 		writes = {t["name"] for t in mcp_server.TOOLS if not mcp_server._tool_definition(t)["annotations"]["readOnlyHint"]}
-		self.assertEqual(writes, {"dpr_bot_settings", "ai_employee_run", "ai_employee_resolve"})
-		self.assertEqual({mcp_server.TOOLS_BY_NAME[n]["toolset"] for n in writes}, {"ai_team"})
+		own = {"dpr_open", "dpr_answer"}  # the person's own site report and own answer
+		report = {"dpr_fill", "dpr_send", "attendance_approve", "dpr_approve"}
+		salary = {"additional_salary_add", "additional_salary_submit", "arrears_set_reason"}
+		ai_team = {"dpr_bot_settings", "ai_employee_run", "ai_employee_resolve"}
+		self.assertEqual(writes, own | report | salary | ai_team)
+		for names, toolset in ((own | report, "site"), (salary, "hr"), (ai_team, "ai_team")):
+			self.assertEqual({mcp_server.TOOLS_BY_NAME[n]["toolset"] for n in names}, {toolset})
+		# Whatever has a lasting effect shows a preview first
+		for name in salary | report - {"dpr_fill"}:
+			self.assertIn("confirm", mcp_server.TOOLS_BY_NAME[name]["properties"], name)
+			self.assertIs(inspect.signature(mcp_server.TOOLS_BY_NAME[name]["fn"]).parameters["confirm"].default, False)
 
 	def test_ai_team_report_prompt(self):
 		with patch.object(mcp_server, "allowed_toolsets", return_value=["core", "ai_team"]):

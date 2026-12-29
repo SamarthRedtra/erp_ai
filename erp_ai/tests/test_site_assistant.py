@@ -34,10 +34,18 @@ class TestParser(UnitTestCase):
 			("AI absent today", "attendance", ""),
 			("AI approvals", "approvals", ""),
 			("AI help", "help", ""),
+			("AI DPR", "fill", ""),
+			("AI fill today's DPR", "fill", ""),
+			("AI add the DPR yesterday", "fill", ""),
+			("AI DPR 1145", "fill", "1145"),
+			("AI DPR this week", "work", ""),
+			("AI who has not sent, missing DPR", "missing", None),
 		):
 			command = _parse(text)
 			self.assertIsNotNone(command, text)
-			self.assertEqual((command.key, command.extra), (key, extra), text)
+			self.assertEqual(command.key, key, text)
+			if extra is not None:
+				self.assertEqual(command.extra, extra, text)
 
 	def test_ordinary_messages_are_left_alone(self):
 		for text in ("material not received", "Said AI help", "AI is taking over our work", "AIR conditioning work", "AI"):
@@ -96,6 +104,26 @@ class TestAccess(UnitTestCase):
 		self.assertIn("AI show documents", offered({"HR User"}))
 		self.assertEqual(offered({"CEO"}, enabled=False), set())
 
+	def test_employee_names_are_only_offered_for_hr(self):
+		staff = [frappe._dict(name="SK0001", employee_name="AHMED KHAN", designation="Mason")]
+
+		def offered(roles):
+			with (
+				patch.object(bot, "enabled", return_value=True),
+				patch.object(site_assistant, "user_roles", return_value=set(roles)),
+				patch.object(site_assistant, "resolve_companies", return_value=["SKADA"]),
+				patch.object(site_assistant, "_employees", return_value=staff),
+			):
+				return site_assistant.employees()
+
+		self.assertEqual(offered({"HR User"}), [{"id": "SK0001", "name": "AHMED KHAN", "about": "Mason"}])
+		self.assertEqual(offered({"Site Engineer"}), [])
+
+	def test_picked_employee_is_understood(self):
+		command = _parse("AI show documents SK0093 SUVEESH VARUKALAYILPARAMBIL")
+		self.assertEqual((command.key, command.extra), ("documents", "SK0093 SUVEESH VARUKALAYILPARAMBIL"))
+		self.assertFalse(parser.looks_like_prose(command))
+
 	def test_cells_are_escaped(self):
 		self.assertNotIn("<img", commands.table(["a"], [("<img src=x>",)]))
 
@@ -144,6 +172,27 @@ class TestWhereTheAnswerGoes(UnitTestCase):
 		delivered, said = self._ask("AI stock", linked=None)
 		self.assertEqual(delivered, [])
 		self.assertIn("Which project", said[0])
+
+	def test_dpr_form_is_for_the_site_team_whatever_their_erp_role(self):
+		self.assertEqual(self._ask("AI DPR", roles=()), ([False], []))
+		self.assertEqual(self._ask("AI DPR 1200", roles=()), ([True], []))
+		delivered, said = self._ask("AI DPR", linked=None, roles=())
+		self.assertEqual(delivered, [])
+		self.assertIn("Which project", said[0])
+
+	def test_the_dpr_assistant_answers_in_its_own_chat(self):
+		message = frappe._dict(message_type="Text", owner=frappe.session.user, channel_id="c1", content="AI DPR")
+		channel = frappe._dict(is_direct_message=1, dm_user_1="DPR Assistant", dm_user_2="x")
+		for dpr_chat, calls in ((True, 0), (False, 1)):
+			with (
+				patch.object(frappe, "get_cached_doc", return_value=channel),
+				patch.object(bot, "enabled", return_value=True),
+				patch.object(bot, "_is_own_dm", return_value=False),
+				patch.object(bot, "_is_dpr_chat", return_value=dpr_chat),
+				patch.object(frappe, "enqueue") as enqueue,
+			):
+				bot.on_raven_message(message)
+			self.assertEqual(enqueue.call_count, calls)
 
 	def test_unknown_text(self):
 		self.assertEqual(self._ask("AI lunch"), ([], []))

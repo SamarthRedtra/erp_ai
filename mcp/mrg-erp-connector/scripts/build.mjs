@@ -27,7 +27,7 @@ const manifest = {
   description: "Ask Claude about the MRG / SKADA ERP with your own ERP permissions.",
   long_description:
     "DPRs, manpower, material consumption, labour cost, cheques due and to sign, payables, bank balances, pending approvals and a CEO daily brief, " +
-    "plus search, reports, project chat and the AI employees (DPR Assistant). Read-only, except the AI employee controls for the CEO. You only see what your ERP user can see.",
+    "plus search, reports, project chat and the AI employees (DPR Assistant). Mostly read-only; it can also fill, send and approve site reports, add Additional Salary and control the AI employees, each only if your ERP role allows it. You only see what your ERP user can see.",
   author: { name: "MRG Group IT" },
   server: {
     type: "node",

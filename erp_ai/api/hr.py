@@ -8,8 +8,9 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, date_diff, flt, get_first_day, get_last_day, getdate, today
+from frappe.utils import add_days, add_months, cint, date_diff, flt, get_first_day, get_last_day, getdate, today
 
+from erp_ai.api import _arrears
 from erp_ai.api._base import (
 	between,
 	cap,
@@ -653,6 +654,7 @@ def payroll_data(from_d, to_d, companies, group_by="department", list_limit=50):
 	]
 
 	company = company_filter(companies)
+	arrears = _arrears.summary(_arrears.arrears_rows(companies, from_d, to_d))
 	return {
 		"payroll_month": month_from.strftime("%B %Y") if month_from.month == month_to.month else None,
 		"period": {"from": str(from_d), "to": str(to_d)},
@@ -678,6 +680,7 @@ def payroll_data(from_d, to_d, companies, group_by="department", list_limit=50):
 			{"salary_component": k, "type": v[2], "entries": v[0], "amount": money(v[1])}
 			for k, v in sorted(additional.items(), key=lambda kv: -kv[1][1])
 		],
+		"arrears": arrears,
 		"overtime": {
 			"slips": len(ot_slips),
 			"draft": sum(1 for o in ot_slips if o.docstatus == 0),
@@ -706,6 +709,7 @@ def payroll_data(from_d, to_d, companies, group_by="department", list_limit=50):
 		},
 		"notes": [
 			"Payroll month = salary slips whose period ends in that month (payroll runs 26th to 25th); cancelled slips are left out.",
+			"Arrears = submitted Additional Salary for arrears in the period, each with the reason HR gave; tell the user the reason with the amount.",
 			"Overtime = Overtime Slips (draft and submitted) overlapping the range; amounts from their Overtime Details.",
 			"employees_without_salary_slip = employees active in the period (not Inactive, not relieved before it) with no slip.",
 			"Advances outstanding = paid minus claimed minus returned, for all submitted Employee Advances.",
@@ -920,10 +924,14 @@ def employee_profile(employee):
 			"gross_pay": money(slip[0].gross_pay),
 			"deductions": money(slip[0].total_deduction),
 			"net_pay": money(slip[0].net_pay),
+			"arrears": _arrears.slip_arrears([slip[0].name]),
 			"url": doc_url("Salary Slip", slip[0].name),
 		}
 		if slip
 		else None,
+		"arrears_last_12_months": _arrears.summary(
+			_arrears.arrears_rows(companies, getdate(add_months(today_d, -12)), None, emp)
+		),
 		"advance_outstanding": money(
 			sum(flt(a.paid_amount) - flt(a.claimed_amount) - flt(a.return_amount) for a in advances)
 		),

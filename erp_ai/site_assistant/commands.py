@@ -42,7 +42,7 @@ DOCUMENT_NUMBERS = {
 @dataclass
 class Command:
 	fn: object
-	toolset: str  # whose roles may use it (erp_ai.api._base.TOOLSETS)
+	toolset: str | None  # whose roles may use it (erp_ai.api._base.TOOLSETS); None: the command checks the person itself
 	example: str
 	about: str
 	private: bool = False  # always answered in the asker's personal chat
@@ -57,6 +57,8 @@ class Answer:
 
 
 def may_use(command, roles=None):
+	if command.toolset is None:
+		return True
 	roles = roles or user_roles()
 	needed = TOOLSETS[command.toolset]
 	if command.toolset == "raven":  # reading project chat: membership is checked per channel
@@ -668,7 +670,15 @@ def help_text(req=None):
 	)
 
 
+def fill(req):
+	"""The DPR form of the group's (or named) project; the DPR Assistant checks the site team."""
+	from construction_management.dpr_bot import chat
+
+	return Answer(chat.open_dpr(req.projects[0], req.from_date))
+
+
 COMMANDS = {
+	"fill": Command(fill, None, "AI DPR", "the DPR form of the day, or who sent it already", one_project=True),
 	"documents": Command(documents, "hr", "AI show documents", "employees with visa, Emirates ID, passport, insurance and licence, plus Excel. Also: AI documents Ahmed, AI expired visa, AI documents expiring 30 days, AI documents all employees", private=True, takes_name=True),
 	"attendance": Command(attendance, "hr", "AI absent today", "who is absent or on leave", private=True),
 	"roster": Command(roster, "site", "AI manpower", "who is on site, from the Daily Roster"),
@@ -686,6 +696,8 @@ COMMANDS = {
 # Offered in Raven's message box when a message starts with "AI" (command, text, what you get).
 # A text that ends with a space waits for a name or an item.
 SUGGESTIONS = [
+	("fill", "AI DPR", "Fill today's DPR, if it is not sent yet"),
+	("fill", "AI DPR yesterday", "Fill yesterday's DPR"),
 	("roster", "AI manpower today", "Who is on site"),
 	("work", "AI work done this week", "Work quantities from the DPRs"),
 	("report", "AI site report", "Latest daily site report"),

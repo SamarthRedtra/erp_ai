@@ -50,6 +50,7 @@ test("DPR Assistant: status for site users, AI team tools only with the ai_team 
   const whoami = (toolsets) => fakeFetch({ "erp_ai.api.core.whoami": [200, { message: { user: "a@b", roles: [], toolsets } }] });
   const site = await buildServer(env, { fetchImpl: whoami(["core", "site"]), log: quiet });
   assert.ok(site.tools.includes("dpr_status") && site.tools.includes("site_daily_reports"));
+  for (const name of ["dpr_open", "my_dprs", "site_attendance", "dpr_explain", "dpr_questions", "dpr_answer"]) assert.ok(site.tools.includes(name), name);
   assert.ok(!site.tools.some((t) => t === "dpr_bot_settings" || t.startsWith("ai_employee")));
   assert.deepEqual(site.prompts, ["dpr_followup"]);
   const ceo = await buildServer(env, { fetchImpl: whoami(["core", "site", "ai_team"]), log: quiet });
@@ -58,7 +59,7 @@ test("DPR Assistant: status for site users, AI team tools only with the ai_team 
   }
   assert.deepEqual(ceo.prompts, ["dpr_followup", "ai_team_report"]);
   const writes = TOOLS.filter((t) => t.readOnly === false).map((t) => t.name).sort();
-  assert.deepEqual(writes, ["ai_employee_resolve", "ai_employee_run", "dpr_bot_settings"]);
+  assert.deepEqual(writes, ["additional_salary_add", "additional_salary_submit", "ai_employee_resolve", "ai_employee_run", "arrears_set_reason", "attendance_approve", "dpr_answer", "dpr_approve", "dpr_bot_settings", "dpr_fill", "dpr_open", "dpr_send"]);
 });
 
 test("bad keys leave only connection_status", async () => {

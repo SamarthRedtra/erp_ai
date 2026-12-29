@@ -1,13 +1,17 @@
 """DPR Assistant (the bot that collects the daily site report): status, reports and controls.
 
-dpr_status and site_daily_reports are read-only (toolset "site").
+dpr_status, site_daily_reports, my_dprs, site_attendance, dpr_explain and dpr_questions are read-only (toolset "site").
+dpr_open and dpr_answer do what the person can do in the DPR Assistant's Raven chat: start the day's
+report (empty) and answer the bot's question, as themselves and only on their own sites.
 dpr_bot_settings changes the bot; it is in the "ai_team" toolset, which only full access
 (CEO / System Manager) opens. Running a step and closing questions are generic (api/ai_team.py).
 """
 
+from html import unescape
+
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, getdate, today
+from frappe.utils import cint, flt, getdate, strip_html, today
 
 from erp_ai.api._base import (
 	ToolDenied,
@@ -149,6 +153,160 @@ def site_daily_reports(project=None, from_date=None, to_date=None, company=None,
 		"checks = what the DPR Assistant found unusual against the project's own last days (material or overheads far above the usual, new material, labour off the roster, the same blocker again, material used but not issued in the ERP). Questions carry the engineer's answer, or none yet.",
 	]
 	return out
+
+
+def _chat():
+	_engine()
+	from construction_management.dpr_bot import chat
+
+	return chat
+
+
+def _one_project(project):
+	found = resolve_projects(project) if project else []
+	if len(found or []) != 1:
+		frappe.throw(
+			_("Which project? {0}").format(", ".join(found[:10])) if found else _("Give the project ID, for example 1160.")
+		)
+	return found[0]
+
+
+def _plain(html):
+	"""Text of the chat's HTML lines."""
+	html = (html or "").replace("<br>", " | ").replace("</li>", "\n").replace("</p>", "\n")
+	return unescape(strip_html(html)).strip()
+
+
+@tool("site")
+def dpr_open(project, date=None):
+	chat = _chat()
+	project = _one_project(project)
+	message = _plain(chat.open_dpr(project, date))
+	report = frappe.db.get_value(
+		REPORT, {"project": project, "report_date": getdate(date or today())},
+		["name", "report_date", "status", "attendance_status", "dpr_status"], as_dict=True,
+	)  # fmt: skip
+	return {
+		"project": project,
+		"date": str(report.report_date),
+		"status": report.status,
+		"already_sent": report.status == "Submitted",
+		"attendance_approval": report.attendance_status or None,
+		"dpr_approval": report.dpr_status or None,
+		"form": _engine().form_url(report.name),
+		"message": message,
+	}
+
+
+@tool("site")
+def my_dprs():
+	_chat()
+	from construction_management.dpr_bot import api, engine
+
+	rows = [
+		{
+			"project": r["project_label"],
+			"date": r["report_date_label"],
+			"status": "sent" if r["status"] == "Submitted" else "not sent",
+			"waits_for_my_approval": r["waiting"],
+			"form": engine.form_url(r["name"]),
+		}
+		for r in api.my_site_reports()
+	]
+	return {
+		"rows": rows,
+		"not_sent": sum(1 for r in rows if r["status"] == "not sent"),
+		"waiting_for_my_approval": sum(1 for r in rows if r["waits_for_my_approval"]),
+		"notes": [f"Reports of the last {api.EDIT_DAYS} days, and everything that waits for this person's approval."],
+	}
+
+
+@tool("site")
+def site_attendance(date=None, project=None):
+	_engine()
+	from construction_management.dpr_bot import api, approvals, engine
+
+	if not approvals.can_approve(approvals.ATTENDANCE):
+		raise ToolDenied(_("Only the attendance approvers, the CEO and System Managers can see this."))
+	day = getdate(date or today())
+	data = api.attendance_overview(str(day))
+	names = resolve_projects(project)
+	sites = [s for s in data["sites"] if names is None or s["project"] in names]
+	for site in sites:
+		if site.get("name"):
+			site["url"] = engine.form_url(site.pop("name"))
+	return {
+		"date": data["date"],
+		"sites": sites,
+		"totals_all_sites": data["totals"],
+		"other_days_waiting": data["waiting_days"],
+		"approve_here": engine.attendance_url(day),
+		"notes": [
+			"checkin per person: done = the site report created it, create = would be created if the approver ticks it, skip = not possible, with the reason.",
+			"Approving and creating check-ins is done by the approver on the approve_here page.",
+		],
+	}
+
+
+@tool("site")
+def dpr_explain(project, date=None, item=None):
+	chat = _chat()
+	project = _one_project(project)
+	report = chat.report_to_show(project, date)
+	if not report:
+		return {"project": project, "found": False, "notes": ["No site report and no DPR for this project and day."]}
+	request = frappe._dict(left="")
+	from_dprs = bool(report.flags.from_dprs)
+	out = {
+		"project": project,
+		"date": str(report.report_date),
+		"found": True,
+		"source": "DPRs in the ERP" if from_dprs else "Site Daily Report",
+		"status": None if from_dprs else report.status,
+		"people": _plain(chat._people(report, request)).splitlines(),
+		"work": [_plain(line) for line in chat.work_lines(report)],
+		"material": [_plain(line) for line in chat.material_lines(report, item or "")],
+		"points_to_check": _plain(chat._points(report, item or "")).splitlines(),
+		"notes": ["The usual is this project's own average on the days it was used, in the days before this one."],
+	}
+	if from_dprs:
+		out["notes"].append("No site report was sent for this day, so attendance and the bot's questions are not available.")
+	else:
+		out["url"] = doc_url(REPORT, report.name)
+	return out
+
+
+@tool("site")
+def dpr_questions(project=None):
+	names = _chat().open_questions(_one_project(project) if project else None)
+	rows = frappe.get_all(
+		"AI Employee Question",
+		filters={"name": ["in", names or [""]]},
+		fields=["name as question_id", "project", "reference_name as report", "detail", "question", "status", "answer", "answer_note as why_not_clear", "asked_at"],
+		order_by="asked_at desc, number asc",
+	)
+	for row in rows:
+		row.asked_at = str(row.asked_at)
+		row.url = doc_url(REPORT, row.report)
+	return cap(rows, None)
+
+
+@tool("site")
+def dpr_answer(question_id, answer):
+	chat = _chat()
+	if not (answer or "").strip():
+		frappe.throw(_("Write the reason."))
+	if not frappe.db.exists("AI Employee Question", question_id):
+		frappe.throw(_("Question {0} not found.").format(question_id))
+	question = chat.save_answer(question_id, answer, via="Claude")
+	if not question:
+		return {"question_id": question_id, "saved": False, "notes": ["This question is already answered or closed."]}
+	return {
+		"question_id": question_id,
+		"saved": True,
+		"status": question.status,
+		"why_not_clear": question.answer_note or None,
+	}
 
 
 @tool("ai_team")

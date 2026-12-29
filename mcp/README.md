@@ -1,6 +1,6 @@
 # MRG AI ERP connector for Claude
 
-Lets staff ask Claude about the ERP ("how many DPRs did we make yesterday?", "which cheques do I need to sign?", "payables till March"). Each person connects as **themselves** (ERP sign-in on claude.ai, or their own API key in Claude Desktop/Code), so Claude only sees what that person can see in the ERP. Everything is read-only, except the DPR Assistant controls, which only the CEO and System Managers get.
+Lets staff ask Claude about the ERP ("how many DPRs did we make yesterday?", "which cheques do I need to sign?", "payables till March"). Each person connects as **themselves** (ERP sign-in on claude.ai, or their own API key in Claude Desktop/Code), so Claude only sees what that person can see in the ERP. Most tools only read. A few do what the person may already do in the ERP: fill, send and approve site reports, add Additional Salary, and, for the CEO and System Managers, control the DPR Assistant.
 
 There are two ways to connect, with the same tools and the same permission checks:
 
@@ -13,7 +13,7 @@ Everything lives in the `erp_ai` app repo:
 
 | Path (in the erp_ai repo) | What it is |
 |---|---|
-| `erp_ai/` | Frappe app installed on the ERP: the read-only endpoints, the remote connector endpoint for claude.ai (`mcp_server.py`), the "AI Assistant User" role, cheque signing fields, and the "MCP Request Log" audit log |
+| `erp_ai/` | Frappe app installed on the ERP: the endpoints, the remote connector endpoint for claude.ai (`mcp_server.py`), the "AI Assistant User" role, cheque signing fields, and the "MCP Request Log" audit log |
 | `mcp/mrg-erp-connector/` | Connector source (Node.js MCP server), tests and build script |
 | `mcp/plugins/mrg-erp/` | Built Claude Code plugin (generated; commit it) |
 | `.claude-plugin/marketplace.json` | Private plugin marketplace "mrg-group" (must stay at the repo root) |
@@ -153,8 +153,12 @@ Quick check of the claude.ai endpoint (no login needed): `curl -si -X POST https
 | `hr_headcount` | HR | active employees by department / designation / nationality / ..., joiners and leavers |
 | `attendance_summary` | HR | present, absent, on leave, late, and employees with no attendance marked |
 | `leave_summary` | HR | who is on leave, applications waiting for approval, one employee's balance |
-| `payroll_summary` | HR | a payroll month (26th to 25th): slips, gross / deductions / net, payroll entries, additional salary, overtime, missing slips, advances |
+| `payroll_summary` | HR | a payroll month (26th to 25th): slips, gross / deductions / net, payroll entries, additional salary, arrears with their reasons, overtime, missing slips, advances |
 | `hr_document_expiry` | HR | visas, Emirates IDs, passports, medical insurance, driving licences expired or due, mistyped dates flagged |
+| `arrears` | HR | arrears with the reason HR gave, and how many have none |
+| `additional_salary_add` | HR, with ERP permission on Additional Salary | **adds** an Additional Salary, a draft unless asked to submit, after a preview; arrears need a reason |
+| `additional_salary_submit` | same | **submits** a draft, after a preview |
+| `arrears_set_reason` | same | **saves** the reason on an existing arrears entry, after a preview |
 | `employee_profile` | HR | one employee: job, documents, salary, leave balance, attendance, last slip |
 | `project_issues` | project chat | what looks stuck across project channels: @mentions not answered, the same thing raised again, urgent / blocked / material not received, quiet channels |
 | `project_update` | project chat | one project: status and dates, chat activity, daily activity reports, what is stuck and who it waits on, latest messages, DPRs and manpower |
@@ -169,6 +173,17 @@ Quick check of the claude.ai endpoint (no login needed): `curl -si -X POST https
 | `employee_documents` | HR | visa, Emirates ID, passport, insurance and licence per person: one employee, a site's workers or everybody. Says whether a number is recorded but never sends numbers or scans |
 | `dpr_status` | site | DPR Assistant: which sites were asked for the daily site report, who submitted (on time / late), who has not (and how many days in a row), reminders and escalation, what looked unusual and the engineer's answer |
 | `site_daily_reports` | site | what the sites reported: manpower vs roster, work done, material used, overheads, blockers, needs from office, the bot's checks with explanations |
+| `dpr_open` | site | **starts** the day's DPR (empty) when there is none and gives the form link, or tells who sent it and the approvals; same as "AI DPR" in Raven |
+| `my_dprs` | site | the user's own site reports of the last days, and those waiting for their approval |
+| `site_attendance` | site (attendance approvers, CEO, System Manager) | attendance of all sites on a day, project by project, with the check-in of each person; approving stays on the page it links to |
+| `dpr_explain` | site | one day's DPR in words: people against the roster, work and material against the usual day, what is unusual and the reason given |
+| `dpr_questions` | site | the DPR Assistant's open questions on the user's own sites |
+| `dpr_answer` | site | **saves** the user's reason to one of those questions, in their name |
+| `dpr_form` | site | one site's report in detail, what is still missing, and the choices for filling it |
+| `dpr_fill` | site (the project's site team; approvers after sending) | **saves** people, work and materials into the report, not sent yet |
+| `dpr_send` | site (the project's site team) | **sends** the report for approval, after a preview |
+| `attendance_approve` | site (attendance approvers, CEO, System Manager) | **approves** a site's attendance and, if asked, creates the Employee Checkins, after a preview |
+| `dpr_approve` | site (DPR approvers, CEO, System Manager) | **approves** and submits a site's DPRs, which issues the material, after a preview |
 | `dpr_bot_settings` | AI team (CEO, System Manager) | **changes** the DPR Assistant: on/off, pilot projects, roster rule, skip days, ask / follow-up / CEO report times, who gets the report, how strict the checks are |
 | `ai_employees` | AI team (CEO, System Manager) | the AI employees (Raven bots with a job): on/off, schedule, steps, today's numbers, open escalations |
 | `ai_employee_questions` | AI team (CEO, System Manager) | what people did not explain to the bots (no answer, vague answer, escalated), or any status, with the answers and a Raven link |
@@ -195,7 +210,9 @@ In claude.ai and Claude Desktop they are in the **+** menu under the connector; 
 
 ## 6. Security notes
 - Project chat: Claude reads Raven messages only through these tools, with the rules in section 2. The text of the messages Claude reads goes to Anthropic like any other tool result.
-- Read-only, with one exception: `dpr_bot_settings`, `ai_employee_run` and `ai_employee_resolve` change a bot's settings, make it post in project channels and DM the CEO, or close a question. They are only offered to CEO and System Manager, are marked as not read-only so Claude asks before calling them, and are logged like every call. No tool creates, changes or deletes ERP transactions. (The "Mark as Signed" button on a cheque is in the ERP, not in Claude.)
+- Site users can start their own site's daily report (`dpr_open`, empty) and answer the DPR Assistant's questions (`dpr_answer`); both check the project's site team and are marked as not read-only.
+- `dpr_fill`, `dpr_send`, `attendance_approve` and `dpr_approve` run the site report page's own functions, so its rules apply. `additional_salary_add`, `additional_salary_submit` and `arrears_set_reason` use the person's ERP permission on Additional Salary. All but `dpr_fill` return a preview and change nothing until called with `confirm=true`.
+- `dpr_bot_settings`, `ai_employee_run` and `ai_employee_resolve` change a bot's settings, make it post in project channels and DM the CEO, or close a question. They are only offered to CEO and System Manager, are marked as not read-only so Claude asks before calling them, and are logged like every call. No other tool creates, changes or deletes ERP transactions. (The "Mark as Signed" button on a cheque is in the ERP, not in Claude.)
 - Every call is logged in **MCP Request Log** (user, tool, arguments, rows, time); kept 180 days.
 - Never share API keys. Each person uses their own; regenerate keys if a laptop is lost.
 - claude.ai sign-ins are standard ERP OAuth tokens held by Anthropic for that person. Frappe gives them the scope "all", so the token could call the ERP API as that person, just like their browser session can. Claude itself only gets the tools above. Every claude.ai connection creates an **OAuth Client** named "Claude" in the ERP; tokens can be revoked in **OAuth Bearer Token**.

@@ -34,6 +34,17 @@ const SAMPLE_ARGS = {
   site_workers: null, // the next three need a project
   site_stock: null,
   project_details: null,
+  dpr_open: null, // starts a report
+  dpr_explain: null, // needs a project
+  dpr_answer: null, // saves an answer
+  dpr_form: null, // needs a project with a report
+  dpr_fill: null, // the rest change something
+  dpr_send: null,
+  attendance_approve: null,
+  dpr_approve: null,
+  additional_salary_add: null,
+  additional_salary_submit: null,
+  arrears_set_reason: null,
 };
 
 const me = await client.call("erp_ai.api.core.whoami");

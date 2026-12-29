@@ -13,6 +13,7 @@ from frappe.model import get_permitted_fields
 from frappe.utils import cint, getdate, today
 
 import erp_ai
+from erp_ai.api import _arrears
 from erp_ai.api._base import (
 	AI_ROLE,
 	HR_MODULES,
@@ -121,6 +122,8 @@ def find_records(doctype, filters=None, fields=None, order_by=None, limit=50, or
 		bad = [f for f in wanted if f not in permitted]
 		if bad:
 			frappe.throw(_("Unknown or restricted fields on {0}: {1}").format(doctype, ", ".join(bad)))
+		if doctype == _arrears.DOCTYPE and _arrears.FIELD in permitted and _arrears.FIELD not in wanted:
+			wanted = [*wanted, _arrears.FIELD]
 	else:
 		wanted = ["name"] + [
 			f.fieldname
@@ -199,6 +202,10 @@ def get_record(doctype, name):
 				for row in value[:200]
 			]
 		out[key] = value
+	if doctype == "Salary Slip":
+		out["arrears_reasons"] = _arrears.slip_arrears([doc.name])
+	elif doctype == _arrears.DOCTYPE and _arrears.is_arrears(doc.salary_component):
+		out[_arrears.FIELD] = out.get(_arrears.FIELD) or _arrears.NO_REASON
 	out["url"] = doc_url(doctype, doc.name)
 	return out
 
@@ -328,4 +335,10 @@ def run_report(report_name, filters=None, limit=200):
 			"message": result.get("message"),
 		}
 	)
+	# Salary reports (e.g. Salary Register) show arrears as an amount only
+	shown = (result.get("result") or [])[: len(out["rows"])]
+	slips = {r["salary_slip_id"] for r in shown if isinstance(r, dict) and r.get("salary_slip_id")}
+	arrears = _arrears.slip_arrears(slips)
+	if arrears:
+		out["arrears_reasons"] = arrears
 	return out

@@ -1,6 +1,6 @@
 {
   "name": "mrg-erp",
-  "version": "0.7.0",
+  "version": "0.9.0",
   "description": "MRG AI ERP: ask Claude about the MRG / SKADA ERP (site, purchase, accounts, HR, project chat) with your own ERP permissions. Read-only.",
   "author": {
     "name": "MRG Group IT"

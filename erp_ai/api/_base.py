@@ -1,6 +1,7 @@
 """Shared plumbing for the connector endpoints.
 
-Every endpoint is a read-only, POST-only whitelisted method wrapped by ``@tool``:
+Every endpoint is a POST-only whitelisted method wrapped by ``@tool``. Most only read; the few that change
+something use the person's own ERP permissions, and those with a lasting effect need confirm=true:
 
 * the caller must have the "AI Assistant User" role, plus a role from the endpoint's toolset;
 * results are limited to the caller's companies (Company User Permissions) and projects
@@ -240,6 +241,16 @@ def as_list(value):
 
 def money(value):
 	return flt(value, 2)
+
+
+def confirm_first(will_do, **details):
+	"""Answer of a tool that changes something and was called without confirm: nothing was changed."""
+	return {
+		"done": False,
+		"will_do": will_do,
+		**details,
+		"next": "Nothing is changed yet. Show this to the user and call again with confirm=true only after a clear yes.",
+	}
 
 
 def cap(rows, limit=MAX_ROWS):

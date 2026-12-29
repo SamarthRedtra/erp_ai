@@ -5,6 +5,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from erp_ai.api import ai_team, dpr_bot
+from erp_ai.api._base import ToolDenied
 
 
 class TestDPRBotTools(IntegrationTestCase):
@@ -16,10 +17,13 @@ class TestDPRBotTools(IntegrationTestCase):
 		cls.project = frappe.db.get_value("Project", {"status": "Open"}, "name", order_by="creation desc")
 		if not cls.project:
 			raise unittest.SkipTest("No open project")
+		cls.had_no_report = not frappe.db.exists("Site Daily Report", {"project": cls.project, "report_date": frappe.utils.today()})
 		cls.saved = frappe.get_single("DPR Bot Settings").as_dict()
 
 	@classmethod
 	def tearDownClass(cls):
+		if cls.had_no_report:
+			frappe.db.delete("Site Daily Report", {"project": cls.project, "report_date": frappe.utils.today()})
 		settings = frappe.get_single("DPR Bot Settings")
 		settings.enabled = cls.saved.get("enabled")
 		settings.pilot_mode = cls.saved.get("pilot_mode")
@@ -55,6 +59,26 @@ class TestDPRBotTools(IntegrationTestCase):
 		reports = dpr_bot.site_daily_reports(status="all")
 		self.assertIn("rows", reports)
 		self.assertFalse(reports["truncated"])
+
+	def test_the_dpr_chat_tools(self):
+		opened = dpr_bot.dpr_open(self.project)
+		self.assertFalse(opened["already_sent"])
+		self.assertIn(f"/site-report/{frappe.db.get_value('Site Daily Report', {'project': self.project, 'report_date': opened['date']})}", opened["form"])
+		self.assertIn(opened["form"], [r["form"] for r in dpr_bot.my_dprs()["rows"]])
+		explained = dpr_bot.dpr_explain(self.project, opened["date"])
+		self.assertTrue(explained["found"])
+		self.assertFalse([line for line in [*explained["people"], *explained["points_to_check"]] if "<" in line])
+		self.assertIn("rows", dpr_bot.dpr_questions(self.project))
+		for call in (lambda: dpr_bot.dpr_answer("no-such-question", "reason"), lambda: dpr_bot.dpr_open("")):
+			with self.assertRaises(frappe.ValidationError):
+				call()
+
+	def test_site_attendance_is_for_the_approvers(self):
+		out = dpr_bot.site_attendance(project=self.project)
+		self.assertTrue(all(s["project"] == self.project for s in out["sites"]))
+		self.assertIn("/site-attendance?date=", out["approve_here"])
+		with patch("construction_management.dpr_bot.approvals.can_approve", return_value=False), self.assertRaises(ToolDenied):
+			dpr_bot.site_attendance()
 
 	def test_run_checks_the_employee_and_step(self):
 		with self.assertRaises(frappe.ValidationError):

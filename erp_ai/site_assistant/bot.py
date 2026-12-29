@@ -38,6 +38,8 @@ def on_raven_message(doc, method=None):
 			return
 		if not asked and not _is_own_dm(channel):
 			return
+		if _is_dpr_chat(channel):
+			return
 		if _answers_a_bot(doc, channel):
 			return
 		frappe.enqueue(
@@ -57,6 +59,15 @@ def _text(doc):
 
 def _is_own_dm(channel):
 	return bool(channel.is_direct_message and get_bot().raven_user in (channel.dm_user_1, channel.dm_user_2))
+
+
+def _is_dpr_chat(channel):
+	"""The personal chat with the DPR Assistant, which answers there itself."""
+	if not channel.is_direct_message:
+		return False
+	from construction_management.dpr_bot import chat
+
+	return chat.is_own_dm(channel)
 
 
 def _answers_a_bot(doc, channel):
@@ -121,6 +132,9 @@ def answer(message, user):
 def _set_projects(request, command, channel_project):
 	"""request.projects: the project named in the message, else the group's own; [] = all."""
 	projects = []
+	if command.toolset is None:  # the command checks the person itself, whatever their ERP roles are
+		request.projects = _any_project(request, channel_project, command)
+		return
 	if request.project_text:
 		projects = resolve_projects(request.project_text)
 	elif request.extra:
@@ -149,6 +163,25 @@ def _set_projects(request, command, channel_project):
 			else _("Which project? Ask in the project's group, or add it, for example: {0} project 1188").format(command.example)
 		)
 	request.projects = projects
+
+
+def _any_project(request, channel_project, command):
+	"""One project from the message, else the group's own, without the ERP role limits."""
+	text = request.project_text or request.extra
+	for word in (text or "").split():
+		exact = frappe.db.get_value("Project", word) or frappe.db.get_value("Project", {"custom_project_no": word})
+		if exact:
+			return [exact]
+	if channel_project and not request.project_text:
+		return [channel_project]
+	found = match_projects(text) if text else []
+	if len(found) == 1:
+		return found
+	frappe.throw(
+		_("I found no single project for '{0}'. Use the project number, for example: {1} 1188").format(text, command.example)
+		if text
+		else _("Which project? Ask in the project's group, or add its number, for example: {0} 1188").format(command.example)
+	)
 
 
 # ---------------------------------------------------------------- posting
