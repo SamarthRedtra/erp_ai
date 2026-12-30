@@ -535,14 +535,14 @@ export const TOOLS = [
       limit: z.number().int().min(1).max(500).optional().describe("How many individual items to list (default 100; totals always cover all)."),
     },
   },
-  // ---------------------------------------------------------------- DPR Assistant (site daily reports)
+  // ---------------------------------------------------------------- Aamaliya (site daily reports)
   {
     name: "dpr_status",
     toolset: "site",
     method: "erp_ai.api.dpr_bot.dpr_status",
     title: "Site report status",
     description:
-      "Which sites the DPR Assistant asked for the daily site report on a day (default today), who submitted (on time or late), who has not and for how many days in a row, reminders and escalation, and what the bot found unusual in each report (material or overheads far above the project's usual, new material, labour off the roster, repeated blockers) with the engineer's answer or none yet. Also the bot's settings and whether the CEO report went out.",
+      "Which sites Aamaliya asked for the daily site report on a day (default today), who submitted (on time or late), who has not and for how many days in a row, reminders and escalation, and what the bot found unusual in each report (material or overheads far above the project's usual, new material, labour off the roster, repeated blockers) with the engineer's answer or none yet. Also the bot's settings and whether the CEO report went out.",
     input: { date: date("Day (default today)."), project, company },
   },
   {
@@ -551,7 +551,7 @@ export const TOOLS = [
     method: "erp_ai.api.dpr_bot.site_daily_reports",
     title: "Site daily reports",
     description:
-      "What sites reported through the DPR Assistant (default the last 7 days, submitted only): manpower against the roster, work done, plan for tomorrow, material used, overheads, blockers, what they need from the office, photo count, and the bot's checks with the engineer's explanations (e.g. why material was far above the usual).",
+      "What sites reported through Aamaliya (default the last 7 days, submitted only): manpower against the roster, work done, plan for tomorrow, material used, overheads, blockers, what they need from the office, photo count, and the bot's checks with the engineer's explanations (e.g. why material was far above the usual).",
     input: {
       project,
       from_date: date("Start date (default 6 days ago)."),
@@ -568,7 +568,7 @@ export const TOOLS = [
     title: "Fill the DPR",
     readOnly: false,
     description:
-      "Gives the link to fill a site's DPR (daily site report) for a day, default today, when it is not sent yet; otherwise tells who sent it and where its approvals are. Also shows DPRs already entered in the ERP for that day. When no report exists it starts an empty one, so call it only when the user wants to fill or check that day's DPR. Only for the project's site team, approvers and managers; the last 3 days can be filled.",
+      "Gives the link to fill a site's DPR (daily site report) for a day, default today, when it is not sent yet; otherwise tells who sent it and where its approvals are. Also shows DPRs already entered in the ERP for that day. When no report exists it starts an empty one, so call it only when the user wants to fill or check that day's DPR. Only for the project's site team, approvers and managers; the last 7 days can be filled.",
     input: { project: project.unwrap().describe('Project ID (e.g. "1160", "SKD-46"), project number, or part of the project name.'), date: date("Day (default today).") },
   },
   {
@@ -604,7 +604,7 @@ export const TOOLS = [
     method: "erp_ai.api.dpr_bot.dpr_questions",
     title: "DPR questions to answer",
     description:
-      "The DPR Assistant's questions that are not explained yet on the user's own sites (why was this much material used, why is labour off the roster), with what was found and the question_id for dpr_answer.",
+      "Aamaliya's questions that are not explained yet on the user's own sites (why was this much material used, why is labour off the roster), with what was found and the question_id for dpr_answer.",
     input: { project },
   },
   {
@@ -614,7 +614,7 @@ export const TOOLS = [
     title: "Answer a DPR question",
     readOnly: false,
     description:
-      "Saves the user's own reason to one of the DPR Assistant's questions (question_id from dpr_questions), under the user's name. Use the user's words, never invent a reason, and confirm the text first. A vague answer comes back as Not Clear with why.",
+      "Saves the user's own reason to one of Aamaliya's questions (question_id from dpr_questions), under the user's name. Use the user's words, never invent a reason, and confirm the text first. A vague answer comes back as Not Clear with why.",
     input: { question_id: z.string().describe("Question ID from dpr_questions."), answer: z.string().describe("The reason: which work, where, and why.") },
   },
   {
@@ -623,7 +623,7 @@ export const TOOLS = [
     method: "erp_ai.api.site_report.dpr_form",
     title: "Site report in detail",
     description:
-      "One site's report (DPR) of a day as the form shows it: every person with status and times, work per BOQ item, materials, what is still missing, both approvals, what this user may do (fill, approve), and the choices for filling it: sites, BOQ items with balance and the site stock. Read this before dpr_fill or an approval.",
+      "One site's report (DPR) of a day as the form shows it: every person with status and times, work per BOQ item, materials, what is still missing, both approvals, what this user may do (fill, approve), and the choices for filling it: sites, BOQ items with balance and the site stock. one_message_format has the lines to fill in when the user wants to give everything in one message: show them as they are. Read this before dpr_fill or an approval.",
     input: {
       project: project.unwrap().describe("Project ID (e.g. \"1160\", \"SKD-46\"), project number, or part of the project name."),
       date: date("Day (default today)."),
@@ -640,8 +640,8 @@ export const TOOLS = [
     input: {
       project: project.unwrap().describe("Project ID (e.g. \"1160\", \"SKD-46\"), project number, or part of the project name."),
       date: date("Day (default today)."),
-      people: z.array(z.object({ employee: z.string().describe("Employee ID or name."), status: z.enum(["Present", "Absent", "Moved"]).optional(), moved_to: z.string().optional().describe("Project the person was moved to."), shift: z.enum(["Day", "Night"]).optional().describe("Default Day."), time_in: z.string().optional().describe("HH:MM, only if different from the site."), time_out: z.string().optional().describe("HH:MM, only if different from the site.") })).optional().describe("People who are not simply present, or not on the roster."),
-      work: z.array(z.object({ boq_item: z.string().describe("BOQ item ID or name."), qty: z.number(), site: z.string().optional().describe("Site name; needed when the project has several."), activity: z.number().int().min(1).max(3).optional().describe("2 or 3 for a further DPR of the same BOQ item and site that day (default 1).") })).optional().describe("Quantity done today per BOQ item. 0 removes the line."),
+      people: z.array(z.object({ employee: z.string().describe("Employee ID or name."), status: z.enum(["Present", "Absent", "Moved"]).optional(), moved_to: z.string().optional().describe("Project the person was moved to."), shift: z.enum(["Day", "Night"]).optional().describe("Default Day."), time_in: z.string().optional().describe("HH:MM, only if different from the site."), time_out: z.string().optional().describe("HH:MM, only if different from the site."), extra_hours: z.number().min(0).max(12).optional().describe("Extra hours after the out time; only for people on the Labour Shift.") })).optional().describe("People who are not simply present, have extra hours, or are not on the roster. Somebody not on the roster can be added only by HR and project managers."),
+      work: z.array(z.object({ boq_item: z.string().describe("BOQ item ID or name."), qty: z.number().optional(), site: z.string().optional().describe("Site name; needed when the project has several."), new_site: z.boolean().optional().describe("Add site to the project as a new site; only when it is not in the list of dpr_form and the user says it is new."), activity: z.number().int().min(1).max(3).optional().describe("2 or 3 for a further DPR of the same BOQ item and site that day (default 1)."), change_to: z.string().optional().describe("Put the line on this BOQ item instead; quantity, labour, material and photos stay."), subcontractors: z.number().int().min(0).max(5000).optional().describe("Subcontractor workers on this line (default all).") })).optional().describe("Quantity done today per BOQ item, needed for a new line. 0 removes the line."),
       materials: z.array(z.object({ item: z.string().describe("Item code or name in the site stock."), qty: z.number(), boq_item: z.string().optional().describe("BOQ item it was used for; needed with several work lines."), site: z.string().optional().describe("Site name."), activity: z.number().int().min(1).max(3).optional().describe("2 or 3 for a further DPR of the same BOQ item and site that day (default 1).") })).optional().describe("Material used today. 0 removes the line."),
       day_in: z.string().optional().describe("Site in time of the day shift, HH:MM."),
       day_out: z.string().optional().describe("Site out time of the day shift, HH:MM."),
@@ -679,7 +679,7 @@ export const TOOLS = [
     title: "Add another DPR",
     readOnly: false,
     description:
-      "Adds another DPR to a site's report that was already sent, as \"Add another DPR\" on the page does: for work reported later, also for a BOQ item and site that already has a DPR that day (at most 3 a day each). What was sent stays as it is; the DPR approver is told and approves the new one. Site team, up to 3 days after the date. When the report is not sent yet use dpr_fill. Without confirm it changes nothing and returns a preview: show that to the user, and call again with confirm=true only after a clear yes.",
+      "Adds another DPR to a site's report that was already sent, as \"Add another DPR\" on the page does: for work reported later, also for a BOQ item and site that already has a DPR that day (at most 3 a day each). What was sent stays as it is; the DPR approver is told and approves the new one. Site team, up to 7 days after the date. When the report is not sent yet use dpr_fill. Without confirm it changes nothing and returns a preview: show that to the user, and call again with confirm=true only after a clear yes.",
     input: {
       project: project.unwrap().describe("Project ID (e.g. \"1160\", \"SKD-46\"), project number, or part of the project name."),
       date: date("Day (default today)."),
@@ -710,7 +710,7 @@ export const TOOLS = [
     title: "Approve the DPR",
     readOnly: false,
     description:
-      "Approves the DPR part of one site's report: submits its DPRs, deducts their materials from the site stock and posts the cost to the project. Only for the DPR approvers in DPR Bot Settings, CEO and System Manager. A line the ERP refuses, such as short stock, comes back with the problem. Without confirm it changes nothing and returns a preview: show that to the user, and call again with confirm=true only after a clear yes.",
+      "Approves the DPR part of one site's report: submits its DPRs, deducts their materials from the site stock and posts the cost to the project. Only for the DPR approvers in DPR Bot Settings, CEO and System Manager. A line the ERP refuses, such as short stock, comes back with the problem. Lines and materials with matched_by_bot were matched by the bot from the words in site_wrote: show each of them and ask the user whether it is correct before confirming; dpr_fill changes a wrong one. Without confirm it changes nothing and returns a preview: show that to the user, and call again with confirm=true only after a clear yes.",
     input: {
       project: project.unwrap().describe("Project ID (e.g. \"1160\", \"SKD-46\"), project number, or part of the project name."),
       date: date("Day (default today)."),
@@ -721,10 +721,10 @@ export const TOOLS = [
     name: "dpr_bot_settings",
     toolset: "ai_team",
     method: "erp_ai.api.dpr_bot.dpr_bot_settings",
-    title: "DPR Assistant settings",
+    title: "Aamaliya settings",
     readOnly: false,
     description:
-      "Shows the DPR Assistant's settings when called without arguments; otherwise changes the given ones: on/off, pilot mode and pilot projects, whether a Daily Roster is required, days to skip, ask time, follow-up times, escalation, CEO report time and who gets it, and how strict the checks are (asking for explanations, days compared, what counts as unusual, labour tolerance). Changing settings changes what the bot does in Raven: confirm with the user first.",
+      "Shows Aamaliya's settings when called without arguments; otherwise changes the given ones: on/off, pilot mode and pilot projects, whether a Daily Roster is required, days to skip, ask time, follow-up times, escalation, CEO report time and who gets it, and how strict the checks are (asking for explanations, days compared, what counts as unusual, labour tolerance). Changing settings changes what the bot does in Raven: confirm with the user first.",
     input: {
       enabled: z.boolean().optional().describe("Switch the bot on or off."),
       pilot_mode: z.boolean().optional().describe("Only ask the pilot projects."),
@@ -738,6 +738,10 @@ export const TOOLS = [
       ceo_users: z.array(z.string()).optional().describe("ERP users (email or name) who get the daily summary (replaces the list)."),
       ask_for_explanations: z.boolean().optional().describe("Ask the engineer why when a report looks unusual."),
       baseline_days: z.number().int().min(3).max(90).optional().describe("Compare material and overheads with the project's last N days (default 14)."),
+      chat_report: z.boolean().optional().describe("Take the report by normal messages in the engineer's personal chat with the bot (one thread per project and day), read by AI, with the summary in the project channel (true), or with the link to the form (false). Needs an OpenRouter key, which is only entered in DPR Bot Settings."),
+      ai_model: z.string().optional().describe("OpenRouter model ID, e.g. anthropic/claude-haiku-5.5. It must support structured outputs."),
+      voice_notes: z.boolean().optional().describe("With the report by chat: the engineer may also send voice notes, which AI writes down in English (true), or only type and tick (false)."),
+      voice_model: z.string().optional().describe("OpenRouter model ID for voice notes, e.g. google/gemini-3.7-flash. It must take audio and support structured outputs."),
       spike_factor: z.number().min(1.1).max(20).optional().describe("Unusual when above this many times the usual daily quantity (default 2)."),
       roster_tolerance_percent: z.number().int().min(0).max(100).optional().describe("Labour may differ from the roster by this % before the bot asks (default 20)."),
     },
@@ -748,7 +752,7 @@ export const TOOLS = [
     method: "erp_ai.api.ai_team.ai_employees",
     title: "AI employees",
     description:
-      "The AI employees (Raven bots that each do a recurring job, e.g. the DPR Assistant): what each one does, whether it is on, its schedule, the steps it can run, its numbers for a day (default today), how many points it escalated to the CEO that are not closed and how many answers it is still waiting for.",
+      "The AI employees (Raven bots that each do a recurring job, e.g. Aamaliya): what each one does, whether it is on, its schedule, the steps it can run, its numbers for a day (default today), how many points it escalated to the CEO that are not closed and how many answers it is still waiting for.",
     input: { date: date("Day (default today).") },
   },
   {
@@ -759,7 +763,7 @@ export const TOOLS = [
     description:
       "What the AI employees asked people and how they answered. Default: everything not explained yet (no answer, a vague answer, or escalated to the CEO), newest first, with the question, the person, their answer, why the bot found it not clear, whether they were reminded or asked again, and a link to the Raven conversation. Use question_id with ai_employee_resolve.",
     input: {
-      employee: z.string().optional().describe('Bot key or name, e.g. "DPR Assistant" (default all).'),
+      employee: z.string().optional().describe('Bot key or name, e.g. "Aamaliya" (default all).'),
       status: z.enum(["not_explained", "escalated", "not_clear", "open", "answered", "resolved", "all"]).optional().describe("Default not_explained."),
       project,
       from_date: date("Asked on or after (default 6 days ago when a date or a closed status is given)."),
@@ -789,9 +793,9 @@ export const TOOLS = [
     title: "Run an AI employee now",
     readOnly: false,
     description:
-      "Makes an AI employee act now instead of waiting for its times. DPR Assistant steps: ask = post the site report request in the project channels not asked yet that day (with a project: ask that project even without a roster); follow_up = one more reminder to sites that have not submitted, and one reminder on unanswered questions; ceo_report = the day's summary to the CEO, then what was not explained (once a day). It posts in Raven: confirm with the user first.",
+      "Makes an AI employee act now instead of waiting for its times. Aamaliya steps: ask = post the site report request in the project channels not asked yet that day (with a project: ask that project even without a roster); follow_up = one more reminder to sites that have not submitted, and one reminder on unanswered questions; ceo_report = the day's summary to the CEO, then what was not explained (once a day). It posts in Raven: confirm with the user first.",
     input: {
-      employee: z.string().describe('Bot key or name, e.g. "DPR Assistant".'),
+      employee: z.string().describe('Bot key or name, e.g. "Aamaliya".'),
       step: z.string().describe("A step from ai_employees, e.g. ask, follow_up, ceo_report."),
       project,
       date: date("Day (default today)."),
@@ -886,16 +890,16 @@ Glossary:
 - Labour cost = Daily Roster worker-days x daily rate (salary/30) + overtime (Overtime Slips). DPR labour was only entered Feb-Sep 2026.
 - Approvals run Pending Accounts -> Pending CEO.
 - Raven = the company chat. Every project has its own Raven channel ("<project ID>-<short name>") where the site team posts daily activity, material requests, inspections and problems. People also create other groups that belong to no project.
-- Site Daily Report = the daily report a site engineer sends through the DPR Assistant, a Raven bot that asks each rostered project's engineer every evening, follows up and DMs the CEO a summary. It holds manpower, work done, material used, overheads, issues and photos (not the same as the BOQ-line DPR). The bot compares each report with the project's own last days and asks the engineer why when material or overheads are far above the usual, a new material appears, labour is off the roster or a blocker repeats; answers are kept on the report.
-- AI employees = Raven bots that each do a recurring job (the DPR Assistant is the first). When a person gives no answer or a vague one ("as per site requirement"), the bot asks again once, then escalates it to the CEO's personal Raven chat; these are the "questions" (Open, Not Clear, Escalated, Answered, Resolved).
+- Site Daily Report = the daily report a site engineer sends through Aamaliya (the operations bot, earlier called DPR Assistant), a Raven bot that asks each rostered project's engineer every evening, follows up and DMs the CEO a summary. It holds manpower, work done, material used, overheads, issues and photos (not the same as the BOQ-line DPR). The bot compares each report with the project's own last days and asks the engineer why when material or overheads are far above the usual, a new material appears, labour is off the roster or a blocker repeats; answers are kept on the report.
+- AI employees = Raven bots that each do a recurring job (Aamaliya is the first). When a person gives no answer or a vague one ("as per site requirement"), the bot asks again once, then escalates it to the CEO's personal Raven chat; these are the "questions" (Open, Not Clear, Escalated, Answered, Resolved).
 - HR: employees are on SKADA's payroll. Attendance = submitted Attendance records (HR enters most of the Employee Checkins behind them). Visa, Emirates ID, passport, medical insurance and driving licence expiry dates are on the Employee record. HR tools are only offered to HR Manager, HR User and CEO; never pass HR details to anyone else.
 
 Guidance:
 - Dates are YYYY-MM-DD; "today" is in whoami. Resolve "yesterday", "this week", "last month" yourself.
 - Prefer the specific tools (dpr_summary, manpower, material_consumption, labour_cost, cheques_due, payables_forecast, pending_approvals, daily_brief, and for HR: hr_headcount, attendance_summary, leave_summary, payroll_summary, hr_document_expiry, employee_documents, employee_profile). Use find_records / run_report for anything else.
-- Site questions: site_workers = names on a project's roster; site_stock = what the site warehouse holds; pending_deliveries = LPO material not received; project_details = dates and team. People can ask the same in Raven by typing "AI ..." (Site Assistant), e.g. "AI pending LPO"; when they type such a line here, answer it with the matching tool.
+- Site questions: site_workers = names on a project's roster; site_stock = what the site warehouse holds (not for site engineers: they tell their own count); pending_deliveries = LPO material not received; project_details = dates and team. People can ask the same in Raven by typing "AI ..." (Site Assistant), e.g. "AI pending LPO"; when they type such a line here, answer it with the matching tool.
 - Project chat: project_issues = what looks stuck across projects; project_update = one project's full picture (chat, daily reports, DPRs, manpower); project_channels = which project channels are active, quiet or need attention; project_messages = read a project's conversation. Other groups: group_channels = the Raven groups not linked to a project; group_messages = read one of them. When the user asks for their Raven groups or channels in general, use both project_channels and group_channels. Stuck flags come from keyword and @mention rules, so read the message before calling something stuck, and drop anything later messages show was resolved. Say what is stuck, who raised it, who it is waiting on and since when, and link the message with its url. Quote chat briefly; do not paste whole conversations. The CEO sees every project channel; others only the channels they are a member of. Other groups: private ones only for their members, the CEO included. Direct messages are never available.
-- DPR Assistant: dpr_status = who sent today's (or a day's) site report, who has not, reminders sent; site_daily_reports = what the sites reported. The same as its Raven chat: dpr_open = link to fill a site's DPR ("AI DPR", "fill DPR"), my_dprs = the user's own DPRs and approvals waiting for them, site_attendance = all sites' attendance of a day for the attendance approver, project by project, dpr_explain = why today's quantities are high or low against the usual, dpr_questions and dpr_answer = the bot's open questions and the user's own reason (never write a reason yourself). dpr_bot_settings (CEO and System Manager only) changes the bot.
+- Aamaliya: dpr_status = who sent today's (or a day's) site report, who has not, reminders sent; site_daily_reports = what the sites reported. The same as its Raven chat: dpr_open = link to fill a site's DPR ("AI DPR", "fill DPR"), my_dprs = the user's own DPRs and approvals waiting for them, site_attendance = all sites' attendance of a day for the attendance approver, project by project, dpr_explain = why today's quantities are high or low against the usual, dpr_questions and dpr_answer = the bot's open questions and the user's own reason (never write a reason yourself). dpr_bot_settings (CEO and System Manager only) changes the bot.
 - Doing the DPR here: dpr_form = one site's report in detail with the choices; dpr_fill = save people, work and materials; dpr_send = send for approval; dpr_add = another DPR on a report already sent; attendance_approve and dpr_approve = the two approvals, only for their approvers. Ask before creating Employee Checkins.
 - Salary: whenever an answer contains arrears, give the reason with the amount. payroll_summary, employee_profile, salary slips and salary reports carry it; arrears lists them all. If it says Not recorded, say so and do not guess. additional_salary_add, additional_salary_submit and arrears_set_reason change them.
 - AI employees (CEO and System Manager only): ai_employees = the bots, their schedule and today's numbers; ai_employee_questions = what people did not explain (default) or any status, with the answers and a Raven link; ai_employee_activity = what each bot did. ai_employee_run makes a bot act now and ai_employee_resolve closes a question with a note; both post in Raven, as do changes in dpr_bot_settings, so say what will happen and get a clear yes before calling them.

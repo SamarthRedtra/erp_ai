@@ -1,4 +1,4 @@
-"""AI employees (Raven bots that do a recurring job, e.g. the DPR Assistant): what they did, what
+"""AI employees (Raven bots that do a recurring job, e.g. Aamaliya): what they did, what
 people did not explain, and controls.
 
 All tools here are in the "ai_team" toolset, which only full access (CEO / System Manager) opens.
@@ -111,7 +111,7 @@ def ai_employee_questions(employee=None, status=None, project=None, from_date=No
 	out = cap(rows, limit)
 	out["open_in_erp"] = list_url(QUESTION, {k: v for k, v in filters.items() if k != "asked_at"})
 	out["notes"] = [
-		"A question is what a bot asked a person (e.g. the DPR Assistant asking a site engineer why material was far "
+		"A question is what a bot asked a person (e.g. Aamaliya asking a site engineer why material was far "
 		"above the usual). Open = no answer; Not Clear = the answer gave no real reason (why_not_clear says why; the "
 		"bot asked again once); Escalated = still not explained at the deadline, sent to the CEO's personal chat; "
 		"Answered = a real reason was given; Resolved = closed by the CEO or a manager.",

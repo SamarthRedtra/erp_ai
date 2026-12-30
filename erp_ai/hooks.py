@@ -151,7 +151,7 @@ doc_events = {
 }
 
 # Raven bots that run on construction_management's AI employees framework
-ai_employees = ["erp_ai.site_assistant.employee.SiteAssistant"]
+ai_employees = ["erp_ai.site_assistant.employee.SiteAssistant", "erp_ai.site_assistant.employee.HRAssistant"]
 
 # Scheduled Tasks
 # ---------------

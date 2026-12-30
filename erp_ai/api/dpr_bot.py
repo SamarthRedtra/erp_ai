@@ -1,7 +1,7 @@
-"""DPR Assistant (the bot that collects the daily site report): status, reports and controls.
+"""Aamaliya (the bot that collects the daily site report): status, reports and controls.
 
 dpr_status, site_daily_reports, my_dprs, site_attendance, dpr_explain and dpr_questions are read-only (toolset "site").
-dpr_open and dpr_answer do what the person can do in the DPR Assistant's Raven chat: start the day's
+dpr_open and dpr_answer do what the person can do in Aamaliya's Raven chat: start the day's
 report (empty) and answer the bot's question, as themselves and only on their own sites.
 dpr_bot_settings changes the bot; it is in the "ai_team" toolset, which only full access
 (CEO / System Manager) opens. Running a step and closing questions are generic (api/ai_team.py).
@@ -32,7 +32,7 @@ REPORT = "Site Daily Report"
 
 def _engine():
 	if not frappe.db.exists("DocType", REPORT):
-		raise ToolDenied(_("The DPR Assistant is not installed on this site yet (update construction_management)."))
+		raise ToolDenied(_("Aamaliya is not installed on this site yet (update construction_management)."))
 	from construction_management.dpr_bot import engine
 
 	return engine
@@ -59,7 +59,7 @@ def dpr_status(date=None, project=None, company=None):
 	data["open_in_erp"] = list_url(REPORT, {"report_date": str(day)})
 	notes = []
 	if not data["enabled"]:
-		notes.append("The DPR Assistant is switched off: nobody is being asked.")
+		notes.append("Aamaliya is switched off: nobody is being asked.")
 	elif data["pilot_mode"]:
 		notes.append("Pilot mode: only the pilot projects in the settings are asked.")
 	if not data["projects"]:
@@ -148,9 +148,9 @@ def site_daily_reports(project=None, from_date=None, to_date=None, company=None,
 	out = cap(rows, limit)
 	out["open_in_erp"] = list_url(REPORT, {"report_date": between(from_d, to_d)})
 	out["notes"] = [
-		"Site Daily Reports are what site engineers send through the DPR Assistant: manpower, work done, material used, overheads and issues. They are separate from the BOQ-line DPR (dpr_summary).",
+		"Site Daily Reports are what site engineers send through Aamaliya: manpower, work done, material used, overheads and issues. They are separate from the BOQ-line DPR (dpr_summary).",
 		"Materials marked 'Issued in ERP' are the day's Material Issue stock entries (stock unit); 'Reported by site' lines are what the engineer added.",
-		"checks = what the DPR Assistant found unusual against the project's own last days (material or overheads far above the usual, new material, labour off the roster, the same blocker again, material used but not issued in the ERP). Questions carry the engineer's answer, or none yet.",
+		"checks = what Aamaliya found unusual against the project's own last days (material or overheads far above the usual, new material, labour off the roster, the same blocker again, material used but not issued in the ERP). Questions carry the engineer's answer, or none yet.",
 	]
 	return out
 
@@ -325,6 +325,10 @@ def dpr_bot_settings(
 	baseline_days=None,
 	spike_factor=None,
 	roster_tolerance_percent=None,
+	chat_report=None,
+	ai_model=None,
+	voice_notes=None,
+	voice_model=None,
 ):
 	engine = _engine()
 	changes = {
@@ -340,6 +344,10 @@ def dpr_bot_settings(
 		"baseline_days": baseline_days,
 		"spike_factor": spike_factor,
 		"roster_tolerance_percent": roster_tolerance_percent,
+		"chat_report": chat_report,
+		"ai_model": ai_model,
+		"voice_notes": voice_notes,
+		"voice_model": voice_model,
 	}
 	if pilot_projects is not None:
 		projects = []

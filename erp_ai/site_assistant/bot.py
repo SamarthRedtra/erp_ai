@@ -1,8 +1,9 @@
-"""Raven side of the Site Assistant: notice "AI ...", check access, answer in the right place.
+"""Raven side of the Site Assistant: notice a question, check access, answer in the right place.
 
-Where the answer goes: site data of the group's own project is posted in that group. Everything else
-(HR data, approvals, other projects, all projects) goes to the asker's personal chat with the bot,
-because other members of the group may not be allowed to see it.
+People ask in their own chat with the Site Assistant, or with the HR Assistant for HR data (one program,
+two bots): they choose a project above the message box and tap a question. "AI ..." typed in a group is
+answered in that chat too. With "Show AI Options in Groups" on, site data of the group's own project is
+posted in the group; HR data, approvals and other projects never are.
 """
 
 from html import escape
@@ -17,13 +18,25 @@ from erp_ai.site_assistant import commands, parser
 SETTINGS = "Site Assistant Settings"
 BOT_NAME = "Site Assistant"
 KEY = "site_assistant"
+HR_BOT_NAME = "HR Assistant"
+HR_KEY = "hr_assistant"
+REMEMBER_SECONDS = 30 * 24 * 60 * 60  # the project chosen in the chat
 
 
 def enabled():
 	return bool(cint(frappe.db.get_single_value(SETTINGS, "enabled", cache=True)))
 
 
-def get_bot():
+def shown_in_groups():
+	return bool(cint(frappe.db.get_single_value(SETTINGS, "show_in_groups", cache=True)))
+
+
+def get_bot(hr=False):
+	"""The Site Assistant, or the HR Assistant when there is one."""
+	if hr:
+		name = frappe.db.get_single_value(SETTINGS, "hr_bot", cache=True) or HR_BOT_NAME
+		if frappe.db.exists("Raven Bot", name):
+			return frappe.get_doc("Raven Bot", name)
 	return frappe.get_doc("Raven Bot", frappe.db.get_single_value(SETTINGS, "bot", cache=True) or BOT_NAME)
 
 
@@ -58,7 +71,35 @@ def _text(doc):
 
 
 def _is_own_dm(channel):
-	return bool(channel.is_direct_message and get_bot().raven_user in (channel.dm_user_1, channel.dm_user_2))
+	return bool(own_chat(channel))
+
+
+def own_chat(channel):
+	"""KEY or HR_KEY when this is a personal chat with one of the two bots, else None."""
+	if not channel.is_direct_message:
+		return None
+	members = (channel.dm_user_1, channel.dm_user_2)
+	if get_bot().raven_user in members:
+		return KEY
+	return HR_KEY if get_bot(hr=True).raven_user in members else None
+
+
+# ---------------------------------------------------------------- the project chosen in the chat
+
+
+def chosen_project(user=None):
+	return frappe.cache.get_value(_choice_key(user)) or None
+
+
+def choose_project(project, user=None):
+	if project:
+		frappe.cache.set_value(_choice_key(user), project, expires_in_sec=REMEMBER_SECONDS)
+	else:
+		frappe.cache.delete_value(_choice_key(user))
+
+
+def _choice_key(user):
+	return f"site_assistant_project:{user or frappe.session.user}"
 
 
 def _is_dpr_chat(channel):
@@ -97,7 +138,7 @@ def answer(message, user):
 	frappe.set_user(user)
 	channel = frappe.get_doc("Raven Channel", doc.channel_id)
 	own_dm = _is_own_dm(channel)
-	channel_project = _channel_project(channel)
+	channel_project = chosen_project(user) if own_dm else _channel_project(channel)
 	_asked, text = parser.strip_prefix(_text(doc))
 	command = None
 	try:
@@ -107,17 +148,24 @@ def answer(message, user):
 				_say(doc, _("I did not understand that. Type <strong>AI help</strong> to see what you can ask."))
 			return
 		if request.key == "help":
-			_deliver(doc, commands.help_text(), private=not own_dm)
+			_deliver(doc, commands.help_text(hr=own_chat(channel) == HR_KEY if own_dm else None), private=not own_dm)
 			return
 		command = commands.COMMANDS[request.key]
 		if not commands.may_use(command):
 			_say(doc, _("Sorry, your ERP role does not allow this. Type <strong>AI help</strong> to see what you can ask."))
 			_log(request.key, "Refused", text, user, message)
 			return
+		if own_dm and command.one_project and not (channel_project or request.project_text or request.extra):
+			frappe.throw(_("Please choose the project above the message box first."))
 		_set_projects(request, command, channel_project)
 		result = command.fn(request)
-		in_group = not command.private and channel_project and request.projects == [channel_project]
-		_deliver(doc, result, private=not (own_dm or in_group))
+		in_group = (
+			not command.private
+			and channel_project
+			and request.projects == [channel_project]
+			and (request.key == "fill" or shown_in_groups())
+		)
+		_deliver(doc, result, private=not (own_dm or in_group), hr=command.toolset == "hr")
 		_log(request.key, "Answered", text, user, message, channel_project)
 	except (frappe.PermissionError, frappe.ValidationError, frappe.DoesNotExistError) as e:
 		frappe.db.rollback()
@@ -192,15 +240,20 @@ def _say(doc, html):
 	from construction_management.ai_employees.raven import as_bot_runner, post
 
 	with as_bot_runner():
-		post(get_bot(), doc.channel_id, f"<p>{html}</p>", doc.name)
+		post(_bot_here(doc), doc.channel_id, f"<p>{html}</p>", doc.name)
 
 
-def _deliver(doc, result, private):
+def _bot_here(doc):
+	"""The bot whose chat this is; the Site Assistant everywhere else."""
+	return get_bot(hr=own_chat(frappe.get_cached_doc("Raven Channel", doc.channel_id)) == HR_KEY)
+
+
+def _deliver(doc, result, private, hr=False):
 	from construction_management.ai_employees.raven import as_bot_runner, dm, post
 
 	asker = doc.owner
 	with as_bot_runner():
-		bot = get_bot()
+		bot = get_bot(hr) if private else _bot_here(doc)
 		if private:
 			sent = dm(bot, asker, result.html)
 			channel_id = frappe.db.get_value("Raven Message", sent, "channel_id")
@@ -210,7 +263,8 @@ def _deliver(doc, result, private):
 		for name, content in result.files:
 			_send_file(bot, channel_id, name, content)
 		if private:
-			post(bot, doc.channel_id, f"<p>{_('I sent this to you privately in your chat with me.')}</p>", doc.name)
+			note = _("I sent this to you in your own chat with {0}.").format(bot.bot_name)
+			post(get_bot(), doc.channel_id, f"<p>{escape(note)}</p>", doc.name)
 
 
 def _send_file(bot, channel_id, name, content):
@@ -225,4 +279,5 @@ def _send_file(bot, channel_id, name, content):
 def _log(key, action, text, user, message, project=None):
 	from construction_management.ai_employees import activity
 
-	activity.log(KEY, action, f"{key}: {text}", project, None, user, message)
+	command = commands.COMMANDS.get(key)
+	activity.log(HR_KEY if command and command.toolset == "hr" else KEY, action, f"{key}: {text}", project, None, user, message)

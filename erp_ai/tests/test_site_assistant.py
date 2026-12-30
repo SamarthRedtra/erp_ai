@@ -90,10 +90,65 @@ class TestAccess(UnitTestCase):
 			self.assertEqual((command.key, command.extra), (key, ""), text)
 		self.assertEqual({s[0] for s in commands.SUGGESTIONS}, set(commands.COMMANDS) | {"help"})
 
+	def test_the_buttons_are_understood(self):
+		for key, text in commands.MENU:
+			command = parser.parse(parser.strip_prefix(text)[1])
+			self.assertEqual((command.key, command.extra), (key, ""), text)
+
+	def test_buttons_by_role_and_bot(self):
+		def shown(roles, chat):
+			with (
+				patch.object(bot, "enabled", return_value=True),
+				patch.object(site_assistant, "_own_chat", return_value=chat),
+				patch.object(site_assistant, "user_roles", return_value=set(roles)),
+				patch.object(site_assistant, "_projects", return_value=[{"value": "1188", "label": "1188"}]),
+				patch.object(commands, "may_see_stock", return_value=False),
+				patch.object(bot, "chosen_project", return_value="1200"),
+			):
+				found = site_assistant.menu("c1")
+			return found and (found["project"], {q["label"] for q in found["questions"]})
+
+		self.assertIsNone(shown({"CEO"}, None))  # a group, or somebody else's chat
+		project, engineer = shown({"Site Engineer"}, bot.KEY)
+		self.assertIsNone(project)  # no access to it any more
+		self.assertIn("Manpower today", engineer)
+		self.assertFalse({"Stock", "Approvals", "Absent today", "Show documents"} & engineer)
+		self.assertEqual(shown({"Site Engineer"}, bot.HR_KEY)[1], {"Help"})
+		hr = shown({"HR User"}, bot.HR_KEY)[1]
+		self.assertTrue({"Absent today", "Expired documents", "Documents of one person"} <= hr)
+		self.assertNotIn("Manpower today", hr)
+
+	def test_nothing_is_suggested_in_groups(self):
+		with (
+			patch.object(bot, "enabled", return_value=True),
+			patch.object(site_assistant, "_own_chat", return_value=None),
+			patch.object(bot, "shown_in_groups", return_value=False),
+		):
+			self.assertEqual(site_assistant.suggestions("c1"), [])
+
+	def test_a_project_without_access_cannot_be_chosen(self):
+		with (
+			patch.object(site_assistant, "_own_chat", return_value=bot.KEY),
+			patch.object(site_assistant, "_projects", return_value=[{"value": "1188", "label": "1188"}]),
+			patch.object(bot, "choose_project") as choose,
+		):
+			self.assertRaises(frappe.PermissionError, site_assistant.choose_project, "c1", "1200")
+			choose.assert_not_called()
+			site_assistant.choose_project("c1", "1188")
+			choose.assert_called_once_with("1188")
+
+	def test_only_hr_sees_the_hr_assistant(self):
+		from erp_ai.site_assistant import employee
+
+		for role, seen in (("HR User", True), ("Site Engineer", False)):
+			with patch.object(employee, "user_roles", return_value={role}):
+				self.assertEqual(employee.HRAssistant().shown_to("x"), seen)
+
 	def test_only_allowed_commands_are_suggested(self):
 		def offered(roles, enabled=True):
 			with (
 				patch.object(bot, "enabled", return_value=enabled),
+				patch.object(bot, "shown_in_groups", return_value=True),
 				patch.object(site_assistant, "user_roles", return_value=set(roles)),
 			):
 				return {s["text"] for s in site_assistant.suggestions()}
@@ -129,7 +184,7 @@ class TestAccess(UnitTestCase):
 
 
 class TestWhereTheAnswerGoes(UnitTestCase):
-	def _ask(self, text, linked="1188", roles=("Site Engineer",), own_dm=False):
+	def _ask(self, text, linked="1188", roles=("Site Engineer",), own_dm=False, in_groups=False, chosen=None):
 		"""Returns (delivered privately?, lines said in the group)."""
 		message = frappe._dict(name="m1", owner=frappe.session.user, channel_id="c1", content=text)
 		channel = frappe._dict(linked_doctype="Project" if linked else None, linked_document=linked)
@@ -145,13 +200,15 @@ class TestWhereTheAnswerGoes(UnitTestCase):
 			patch.object(frappe.db, "rollback"),
 			patch.object(frappe.db, "get_value", side_effect=lambda dt, f, *a: f if f in ("1188", "1200") else None),
 			patch.object(bot, "enabled", return_value=True),
-			patch.object(bot, "_is_own_dm", return_value=own_dm),
+			patch.object(bot, "own_chat", return_value=bot.KEY if own_dm else None),
+			patch.object(bot, "shown_in_groups", return_value=in_groups),
+			patch.object(bot, "chosen_project", return_value=chosen),
 			patch.object(bot, "resolve_projects", side_effect=projects),
 			patch.object(bot, "match_projects", return_value=[]),
 			patch.object(bot, "project_scope", return_value=None),
 			patch.object(commands, "user_roles", return_value=set(roles)),
 			patch.dict(commands.COMMANDS, fakes),
-			patch.object(bot, "_deliver", side_effect=lambda d, r, private: delivered.append(private)),
+			patch.object(bot, "_deliver", side_effect=lambda d, r, private, hr=False: delivered.append(private)),
 			patch.object(bot, "_say", side_effect=lambda d, html: said.append(html)),
 			patch.object(bot, "_log"),
 		):
@@ -159,14 +216,22 @@ class TestWhereTheAnswerGoes(UnitTestCase):
 		return delivered, said
 
 	def test_own_project_in_the_group_other_projects_privately(self):
-		self.assertEqual(self._ask("AI manpower"), ([False], []))
-		self.assertEqual(self._ask("AI manpower project 1200"), ([True], []))
+		self.assertEqual(self._ask("AI manpower"), ([True], []))
+		self.assertEqual(self._ask("AI manpower", in_groups=True), ([False], []))
+		self.assertEqual(self._ask("AI manpower project 1200", in_groups=True), ([True], []))
 		self.assertEqual(self._ask("AI manpower", linked=None), ([True], []))
 
 	def test_documents_never_go_to_the_group(self):
 		self.assertEqual(self._ask("AI show documents", roles=("HR User",)), ([True], []))
 		delivered, said = self._ask("AI show documents")
 		self.assertEqual((delivered, len(said)), ([], 1))
+
+	def test_the_project_chosen_in_the_own_chat(self):
+		delivered, said = self._ask("Stock", linked=None, own_dm=True)
+		self.assertEqual(delivered, [])
+		self.assertIn("choose the project", said[0])
+		self.assertEqual(self._ask("Stock", linked=None, own_dm=True, chosen="1188"), ([False], []))
+		self.assertEqual(self._ask("Manpower today", linked=None, own_dm=True), ([False], []))
 
 	def test_needs_a_project(self):
 		delivered, said = self._ask("AI stock", linked=None)

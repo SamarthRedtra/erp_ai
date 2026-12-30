@@ -283,20 +283,25 @@ def _excel(rows):
 def attendance(req):
 	"""Who is absent or on leave on a day."""
 	day = req.to_date or getdate(today())
+	filters = {"docstatus": 1, "attendance_date": day, "company": ["in", resolve_companies(None)]}
+	of = ""
+	if req.projects:
+		filters["employee"] = ["in", sorted(site_workers(req.projects)[0]) or [""]]
+		of = f"Workers on the latest rosters of {_where(req)}"
 	rows = frappe.get_all(
 		"Attendance",
-		filters={"docstatus": 1, "attendance_date": day, "company": ["in", resolve_companies(None)]},
+		filters=filters,
 		fields=["employee", "employee_name", "status", "leave_type", "department"],
 		order_by="status, employee_name",
 	)
 	if not rows:
-		return Answer(title(f"Attendance {_d(day)}") + "<p>No attendance is recorded for this day yet.</p>")
+		return Answer(title(f"Attendance {_d(day)}", of) + "<p>No attendance is recorded for this day yet.</p>")
 	counts = defaultdict(int)
 	for r in rows:
 		counts[r.status] += 1
 	away = [r for r in rows if r.status in ("Absent", "On Leave", "Half Day")]
 	return Answer(
-		title(f"Attendance {_d(day)}", ", ".join(f"{k}: {v}" for k, v in sorted(counts.items())))
+		title(f"Attendance {_d(day)}", "; ".join(filter(None, [of, ", ".join(f"{k}: {v}" for k, v in sorted(counts.items()))])))
 		+ table(
 			["Employee", "Status", "Leave type", "Department"],
 			[(r.employee_name or r.employee, r.status, r.leave_type, r.department) for r in away],
@@ -523,8 +528,19 @@ def stock_rows(warehouse, item=None):
 	return sorted((b for b in bins if _matches(b, item)), key=lambda b: b.item_name)
 
 
+def may_see_stock():
+	"""The rule of the DPR Assistant: everybody the command is for, but not the engineers of the sites."""
+	try:
+		from construction_management.dpr_bot.api import sees_stock
+	except ImportError:
+		return True
+	return sees_stock()
+
+
 def stock(req):
-	"""What the project's warehouse holds now."""
+	"""What the project's warehouse holds now. Site engineers are asked for their count instead of being told."""
+	if not may_see_stock():
+		return Answer(title("Stock at site") + "<p>The office keeps the stock figures. Please tell your own count of the material on site.</p>")
 	warehouse = frappe.db.get_value("Project", req.projects[0], "site_location")
 	head = title("Stock at site", _where(req) + (f"; {warehouse}" if warehouse else ""))
 	if not warehouse:
@@ -657,15 +673,19 @@ def approvals(req):
 	)
 
 
-def help_text(req=None):
-	"""Only the commands this person may use."""
+def help_text(req=None, hr=None):
+	"""Only the commands this person may use. ``hr``: those of the HR Assistant, or of the Site Assistant (False)."""
 	roles = user_roles()
-	rows = [(c.example, c.about) for c in COMMANDS.values() if may_use(c, roles)]
+	rows = [
+		(c.example, c.about)
+		for key, c in COMMANDS.items()
+		if may_use(c, roles) and (key != "stock" or may_see_stock()) and hr in (None, c.toolset == "hr")
+	]
 	return Answer(
-		title("Site Assistant", "Start your message with AI. Here is what you can ask:")
+		title("HR Assistant" if hr else "Site Assistant", "Here is what you can ask:")
 		+ table(["Type", "You get"], rows)
-		+ "<p>In a project's group the answer is for that project. Elsewhere, or for another project, add "
-		"<em>project 1188</em>; the answer then comes to you privately. You can add <em>today</em>, <em>yesterday</em>, "
+		+ "<p>In your own chat with me: choose the project above the message box and tap a question, or type one. "
+		"The word AI is not needed there. For another project add <em>project 1188</em>. You can add <em>today</em>, <em>yesterday</em>, "
 		"<em>this week</em>, <em>last 10 days</em> or a date such as <em>18-12-2026</em>.</p>"
 	)
 
@@ -692,6 +712,26 @@ COMMANDS = {
 	"project": Command(project, "site", "AI project details", "status, dates and team", one_project=True),
 	"approvals": Command(approvals, "purchase", "AI approvals", "what waits for your approval", private=True),
 }  # fmt: skip
+
+# Buttons in the person's own chat with the bots: (command, text). The project is chosen beside them.
+MENU = [
+	("roster", "Manpower today"),
+	("work", "Work done this week"),
+	("report", "Site report"),
+	("missing", "Missing DPR"),
+	("stock", "Stock"),
+	("material", "Material used last 7 days"),
+	("lpo", "Pending LPO"),
+	("issues", "Issues"),
+	("project", "Project details"),
+	("approvals", "Approvals"),
+	("attendance", "Absent today"),
+	("documents", "Show documents"),
+	("documents", "Expired documents"),
+	("documents", "Documents expiring in 30 days"),
+	("documents", "AI documents "),  # ends with a space: put in the message box, where the names are offered
+]
+MENU_LABELS = {"AI documents ": "Documents of one person"}
 
 # Offered in Raven's message box when a message starts with "AI" (command, text, what you get).
 # A text that ends with a space waits for a name or an item.

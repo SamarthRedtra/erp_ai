@@ -5,7 +5,9 @@
  "engine": "InnoDB",
  "field_order": [
   "enabled",
-  "bot"
+  "bot",
+  "hr_bot",
+  "show_in_groups"
  ],
  "fields": [
   {
@@ -13,7 +15,7 @@
    "fieldtype": "Check",
    "label": "Enabled",
    "default": "0",
-   "description": "When on, people can type AI in Raven (e.g. AI help) and the bot answers from the ERP, within their own ERP roles."
+   "description": "When on, people can ask the Site Assistant and the HR Assistant in Raven, within their own ERP roles."
   },
   {
    "fieldname": "bot",
@@ -21,11 +23,26 @@
    "label": "Bot",
    "options": "Raven Bot",
    "default": "Site Assistant"
+  },
+  {
+   "fieldname": "hr_bot",
+   "fieldtype": "Link",
+   "label": "HR Bot",
+   "options": "Raven Bot",
+   "default": "HR Assistant",
+   "description": "Attendance and employee documents. Shown to HR Manager, HR User and CEO only."
+  },
+  {
+   "fieldname": "show_in_groups",
+   "fieldtype": "Check",
+   "label": "Show AI Options in Groups",
+   "default": "0",
+   "description": "Off: typing AI in a group shows no list, and an answer goes to the person's own chat with the bot. On: the list is shown and site answers are posted in the project's group."
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-28 12:00:00.000000",
+ "modified": "2026-12-30 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ERP AI",
  "name": "Site Assistant Settings",

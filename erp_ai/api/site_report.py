@@ -63,15 +63,16 @@ def _summary(name, form):
 		"dpr_approval": form["dpr_status"] or None,
 		"times": {t: form[t] for t in TIMES if form.get(t)},
 		"people": [
-			{k: w[k] for k in ("employee", "employee_name", "shift", "status", "moved_to", "time_in", "time_out") if w.get(k)}
+			{k: w[k] for k in ("employee", "employee_name", "shift", "status", "moved_to", "time_in", "time_out", "extra_hours", "staff_role") if w.get(k)}
 			for w in form["workers"]
 		],
 		**{f: form[f] for f in (*NUMBERS, *TEXTS) if form.get(f)},
 		"work": [
 			{
 				"boq_item": w["boq_item"], "label": w["label"], "qty": w["qty"], "unit": w["unit"],
-				"site": sites.get(w["project_site"]), "activity": w["activity"], "dpr": w["dpr"], "dpr_url": doc_url("Daily Progress Record", w["dpr"]) if w["dpr"] else None,
+				"site": sites.get(w["project_site"]), "activity": w["activity"], "subcontractors": w["subcontractors"], "dpr": w["dpr"], "dpr_url": doc_url("Daily Progress Record", w["dpr"]) if w["dpr"] else None,
 				"approved": w["approved"], "problem": w["dpr_note"] or None,
+				**({"site_wrote": w["said"]} if w["said"] else {}), **({"people_reported": w["people_said"]} if w["people_said"] else {}), **({"matched_by_bot": True} if w["suggested"] else {}),
 			}
 			for w in form["work_items"]
 		],
@@ -79,6 +80,7 @@ def _summary(name, form):
 			{
 				"item_code": m["item_code"], "item_name": m["item_name"], "qty": m["qty"], "uom": m["uom"],
 				"boq_item": m["boq_item"], "site": sites.get(m["project_site"]), "activity": m["activity"], "already_issued": m["source"] == "Issued in ERP",
+				**({"site_wrote": m["said"]} if m["said"] else {}), **({"counted_on_site": m["physical_stock"], "erp_stock_after_use": m["system_stock"]} if m["stock_counted"] else {}), **({"matched_by_bot": True} if m["suggested"] else {}),
 			}
 			for m in form["materials"]
 		],
@@ -90,12 +92,16 @@ def _summary(name, form):
 
 @tool("site")
 def dpr_form(project, date=None):
+	from construction_management.dpr_bot import conversation
+
 	name, form = _open(project, date)
 	return {
 		**_summary(name, form),
+		"one_message_format": conversation.format_of(name) if form["can_edit"] else [],
 		"you_can": {
 			"fill_and_send": form["can_edit"],
 			"add_another_dpr": form["can_add_dpr"],
+			"add_people_not_on_the_roster": form["can_add_people"],
 			"approve_attendance": form["approve_attendance"],
 			"approve_dpr": form["approve_dpr"],
 		},
@@ -127,6 +133,8 @@ def _people(name, form, changes):
 			row["status"] = str(change["status"]).title()
 			if row["status"] not in ("Present", "Absent", "Moved"):
 				frappe.throw(_("Status is Present, Absent or Moved."))
+		if change.get("extra_hours") is not None:
+			row["extra_hours"] = flt(change["extra_hours"])
 		if row["status"] == "Moved" and change.get("moved_to"):
 			row["moved_to"] = _pick(change["moved_to"], form["projects"], "name", "label", _("project"))["name"]
 		for field in ("time_in", "time_out"):
@@ -139,6 +147,18 @@ def _site(form, site):
 	if site:
 		return _pick(site, form["sites"], "name", "label", _("site"))["name"]
 	return form["sites"][0]["name"] if len(form["sites"]) == 1 else None
+
+
+def _new_sites(name, changes):
+	"""Adds the places marked as new to the project, as "+ New site" in the chat does. True when there was one."""
+	from construction_management.dpr_bot import api
+
+	new = [c for c in changes or [] if c.get("new_site")]
+	for change in new:
+		if not change.get("site"):
+			frappe.throw(_("Give the name of the new site."))
+		change["site"] = api.add_site(name, change["site"])["name"]
+	return bool(new)
 
 
 def _upsert(rows, key, values):
@@ -157,8 +177,41 @@ def _work(form, changes):
 	for change in changes:
 		item = _pick(change.get("boq_item"), form["boq_items"], "boq_item", "label", _("BOQ item"))
 		key = {"boq_item": item["boq_item"], "project_site": _site(form, change.get("site")), "activity": cint(change.get("activity")) or 1}
-		rows = _upsert(rows, key, {"qty": flt(change.get("qty"))})
+		values = {} if change.get("subcontractors") is None else {"subcontractors": cint(change["subcontractors"])}
+		if change.get("qty") is None:
+			line = next((r for r in rows if all(r.get(k) == v for k, v in key.items())), None)
+			if not line:
+				frappe.throw(_("Give the quantity of {0}.").format(item["label"]))
+			values["qty"] = line["qty"]
+		else:
+			values["qty"] = flt(change["qty"])
+		rows = _upsert(rows, key, values)
 	return rows
+
+
+def _switch(form, changes):
+	"""Lines with change_to get another BOQ item; quantity, labour, materials and photos stay. The form as it is then."""
+	form = {**form, **{part: [dict(r) for r in form[part]] for part in ("work_items", "materials", "photos")}}
+	left = []
+	for change in changes:
+		if not change.get("change_to"):
+			left.append(change)
+			continue
+		old = _pick(change.get("boq_item"), form["boq_items"], "boq_item", "label", _("BOQ item"))["boq_item"]
+		new = _pick(change["change_to"], form["boq_items"], "boq_item", "label", _("BOQ item"))["boq_item"]
+		site, activity = _site(form, change.get("site")), cint(change.get("activity")) or 1
+		key = (old, site, activity)
+		of = lambda r: (r["boq_item"], r["project_site"], r["activity"])  # noqa: E731
+		if key not in map(of, form["work_items"]):
+			frappe.throw(_("There is no such line to change: {0}").format(change.get("boq_item")))
+		number = max([r["activity"] for r in form["work_items"] if (r["boq_item"], r["project_site"]) == (new, site)], default=0) + 1
+		for row in [*form["work_items"], *form["materials"], *form["photos"]]:
+			if of(row) == key:
+				row.update({"boq_item": new, "activity": number})
+		next(r for r in form["work_items"] if of(r) == (new, site, number))["suggested"] = 0
+		if any(change.get(k) is not None for k in ("qty", "subcontractors")):
+			left.append({**change, "boq_item": new, "activity": number})
+	return form, left
 
 
 def _materials(form, work, changes):
@@ -198,7 +251,13 @@ def dpr_fill(
 		data["workers"] = _people(name, form, as_list(people))
 	lines = form["work_items"]
 	if work:
-		lines = data["work_items"] = _work(form, as_list(work))
+		work = as_list(work)
+		if _new_sites(name, work):
+			form["sites"] = api.get_site_report(name)["sites"]
+		if any(change.get("change_to") for change in work):
+			form, work = _switch(form, work)
+			data.update({part: form[part] for part in ("materials", "photos")})
+		lines = data["work_items"] = _work(form, work)
 	if materials:
 		data["materials"] = _materials(form, lines, as_list(materials))
 	saved = api.save_site_report(name, data)
@@ -302,6 +361,6 @@ def dpr_approve(project, date=None, confirm=False):
 			"Approve and submit these DPRs. Their materials are deducted from the site stock and the cost is posted to the project.",
 			report=_summary(name, form),
 		)
-	after = _summary(name, api.approve_dpr(name))
+	after = _summary(name, api.approve_dpr(name, matches_checked=1))  # shown in the preview
 	done = after["dpr_approval"] == "Approved"
 	return {"done": done, **after, "notes": [] if done else ["Some lines could not be submitted: see problem on each. The others are approved."]}

@@ -66,11 +66,11 @@ mit
 
 ## Site Assistant (Raven)
 
-People type **AI ...** in Raven and the bot answers from the ERP. It uses fixed keywords, not an AI model: nothing leaves the ERP and there is no usage cost.
+People open their own chat with the **Site Assistant** (or, for HR, the **HR Assistant**), choose a project and tap a question; the bot answers from the ERP. Both show only what the person's ERP role allows. It uses fixed keywords, not an AI model: nothing leaves the ERP and there is no usage cost.
 
-**Switch it on:** run `bench migrate` (creates the bot), then tick **Enabled** in **Site Assistant Settings**.
+**Switch it on:** run `bench migrate` (creates both bots), then tick **Enabled** in **Site Assistant Settings**.
 
-| Type | You get | Who |
+| Type (in the bot's own chat the word AI is not needed) | You get | Who |
 |---|---|---|
 | `AI help` | the commands this person may use | everyone |
 | `AI show documents` | visa, Emirates ID, passport, insurance and licence of the site's workers, plus an Excel with the numbers. Also `AI documents Ahmed`, `AI expired visa`, `AI documents expiring 30 days`, `AI documents all employees` | HR Manager, HR User, CEO |
@@ -88,9 +88,11 @@ People type **AI ...** in Raven and the bot answers from the ERP. It uses fixed 
 
 Site roles are those of the `site` toolset in `erp_ai/api/_base.py`; System Manager and CEO have them too. Company and project access apply as everywhere else. The AI Assistant User role is not needed.
 
-**Where the answer goes.** Site data of the group's own project is posted in the group, without prices or costs. HR data, approvals, other projects and overviews of all projects go to the person's private chat with the bot. In that chat the word "AI" is optional.
+**Where the answer goes.** In the person's own chat with the bot, also when "AI ..." was typed in a group; HR data comes from the HR Assistant. `AI DPR` still opens the DPR from the group. With **Show AI Options in Groups** on in the settings, site data of the group's own project is posted in the group, without prices or costs; HR data, approvals and other projects never are.
 
-**Pick-list.** When a message in Raven starts with "AI", the message box lists the commands this person may use (arrow keys and Enter, Tab, or tap). This part is in the Raven app (`AICommandSuggestion.tsx`) and needs `bench build --app raven`. The list itself is `SUGGESTIONS` in `site_assistant/commands.py`.
+**Buttons.** `MENU` in `site_assistant/commands.py`, drawn by `AssistantMenu.tsx` in the Raven app. HR questions are only in the HR Assistant, which only HR Manager, HR User and CEO see in the sidebar.
+
+**Pick-list.** When a message in the bot's chat (or in a group, with the setting above) starts with "AI", the message box lists the commands this person may use (arrow keys and Enter, Tab, or tap). This part is in the Raven app (`AICommandSuggestion.tsx`) and needs `bench build --app raven`. The list itself is `SUGGESTIONS` in `site_assistant/commands.py`.
 
 **Same questions in Claude.** The connector has a tool for each command: `employee_documents`, `attendance_summary`, `site_workers` / `manpower`, `dpr_summary`, `dpr_missing`, `site_daily_reports`, `material_consumption`, `site_stock`, `pending_deliveries`, `project_issues`, `project_details`, `pending_approvals`. Unlike in Raven, what Claude reads there goes to Anthropic, so ID and passport numbers are left out.
 

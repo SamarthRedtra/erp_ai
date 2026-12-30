@@ -186,6 +186,10 @@ def site_workers(project, date=None):
 @tool("site")
 def site_stock(project, item=None, limit=None):
 	"""What a project's site warehouse holds now (quantities only)."""
+	from erp_ai.site_assistant.commands import may_see_stock
+
+	if not may_see_stock():
+		frappe.throw("The office keeps the stock figures. Site engineers tell their own count.", frappe.PermissionError)
 	projects = _need_project(project)
 	labels = project_labels(projects)
 	warehouses = frappe.get_all("Project", filters={"name": ["in", projects]}, fields=["name", "site_location"])

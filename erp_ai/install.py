@@ -38,22 +38,23 @@ def set_oauth_branding():
 
 
 def ensure_site_assistant_bot():
-	"""Raven Bot for the Site Assistant (plain bot, no AI model). Off until enabled in its settings."""
-	from erp_ai.site_assistant.bot import BOT_NAME
+	"""Raven Bots of the Site Assistant and its HR side (plain bots, no AI model). Off until enabled in the settings."""
+	from erp_ai.site_assistant.bot import BOT_NAME, HR_BOT_NAME
 
-	if "raven" not in frappe.get_installed_apps() or frappe.db.exists("Raven Bot", BOT_NAME):
+	if "raven" not in frappe.get_installed_apps():
 		return
-	try:
-		frappe.get_doc(
-			{
-				"doctype": "Raven Bot",
-				"bot_name": BOT_NAME,
-				"description": 'Type "AI help" in any group, or message me, to get site information from the ERP.',
-				"is_ai_bot": 0,
-			}
-		).insert(ignore_permissions=True)
-	except Exception:
-		frappe.log_error(title="Site Assistant: could not create the Raven Bot")
+	for name, description in (
+		(BOT_NAME, "Choose a project and tap what you want to know: manpower, work done, material, stock, LPOs."),
+		(HR_BOT_NAME, "For HR: who is absent, and the documents of employees."),
+	):
+		if frappe.db.exists("Raven Bot", name):
+			continue
+		try:
+			frappe.get_doc(
+				{"doctype": "Raven Bot", "bot_name": name, "description": description, "is_ai_bot": 0}
+			).insert(ignore_permissions=True)
+		except Exception:
+			frappe.log_error(title=f"{name}: could not create the Raven Bot")
 
 
 def ensure_role():
